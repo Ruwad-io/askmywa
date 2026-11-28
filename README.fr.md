@@ -210,6 +210,9 @@ Les routes historiques `/v1/` gardent le compte principal. Le webhook signé
 d’un compte supplémentaire porte le type `account.message` et son
 `account_id`. Dédoublonnez par compte et identifiant de message. Conservez
 tout le volume, répertoire `accounts/` compris, entre deux redémarrages.
+Un compte nommé reste lié au premier numéro appairé ; le compte principal peut
+passer à un numéro qu’aucun autre compte ne tient. Un dossier de compte
+illisible est journalisé et ignoré : les autres comptes continuent.
 
 **Docker.** `whatsapp-go/Dockerfile` construit le serveur en envoi seul :
 données sur le volume `/data`, porte sur `[::]:8080`, et un point d'entrée qui

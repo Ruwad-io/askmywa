@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,11 +34,14 @@ type accounts struct {
 	workers sync.WaitGroup
 	root    *Daemon
 	byID    map[string]*account
+	// broken holds accounts whose folder could not be opened, with the number
+	// they were bound to, so that no other account can claim it meanwhile.
+	broken map[string]string
 }
 
 func openAccounts(ctx context.Context, root *Daemon) (*accounts, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	a := &accounts{ctx: ctx, cancel: cancel, root: root, byID: make(map[string]*account)}
+	a := &accounts{ctx: ctx, cancel: cancel, root: root, byID: make(map[string]*account), broken: make(map[string]string)}
 	if err := a.register("primary", root); err != nil {
 		cancel()
 		return nil, err
@@ -51,9 +55,10 @@ func openAccounts(ctx context.Context, root *Daemon) (*accounts, error) {
 		if !entry.IsDir() || entry.Name() == "primary" || !httpdoor.ValidAccountID(entry.Name()) {
 			continue
 		}
+		// One unreadable account must not stop the others or the original one.
 		if _, err := a.load(entry.Name()); err != nil {
-			a.close()
-			return nil, err
+			a.broken[entry.Name()] = a.savedIdentity(entry.Name())
+			a.root.log.Error("named account skipped: its folder could not be opened", "account", entry.Name(), "error", err)
 		}
 	}
 	// Restore clients only after the complete registry exists.
@@ -64,7 +69,7 @@ func openAccounts(ctx context.Context, root *Daemon) (*accounts, error) {
 					if err := account.daemon.cli.ConnectContext(a.ctx); err == nil {
 						return
 					}
-					a.root.log.Warn("account reconnect failed; retrying")
+					a.root.log.Warn("account reconnect failed; retrying", "account", id)
 					select {
 					case <-a.ctx.Done():
 						return
@@ -83,17 +88,18 @@ func (a *accounts) register(id string, d *Daemon) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	identity := string(saved)
+	identity := strings.TrimSpace(string(saved))
 	if user := d.cli.Store.GetJID().User; user != "" {
-		if identity != "" && identity != user {
+		// The original account may change numbers: its session is the reference.
+		if identity != "" && identity != user && id != "primary" {
 			return errors.New("stored account identity mismatch")
 		}
-		identity = user
-		if len(saved) == 0 {
+		if string(saved) != user {
 			if err := os.WriteFile(path, []byte(user), 0600); err != nil {
 				return err
 			}
 		}
+		identity = user
 	}
 	current := &account{daemon: d, identity: identity, paired: d.cli.Store.ID != nil}
 	d.cli.AddEventHandler(func(event any) {
@@ -110,11 +116,18 @@ func (a *accounts) register(id string, d *Daemon) error {
 	d.cli.PrePairCallback = func(jid types.JID, _, _ string) bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		if jid.User == "" || (current.identity != "" && current.identity != jid.User) {
+		// A named account stays bound to its first number; the original one may
+		// move to a new number that no other account holds.
+		if jid.User == "" || (id != "primary" && current.identity != "" && current.identity != jid.User) {
 			return false
 		}
 		for key, other := range a.byID {
 			if key != id && other.identity == jid.User {
+				return false
+			}
+		}
+		for _, held := range a.broken {
+			if held == jid.User {
 				return false
 			}
 		}
@@ -128,8 +141,15 @@ func (a *accounts) register(id string, d *Daemon) error {
 	return nil
 }
 
+// savedIdentity reads the number an account folder is bound to, or "".
+func (a *accounts) savedIdentity(id string) string {
+	saved, _ := os.ReadFile(filepath.Join(a.root.opts.Paths.DataDir, "accounts", id, "account-identity"))
+	return strings.TrimSpace(string(saved))
+}
+
 func (a *accounts) load(id string) (*account, error) {
 	opts := a.root.opts
+	opts.Log = a.root.log.With("account", id)
 	opts.AccountID, opts.LegacyStore, opts.HTTP = id, "", nil
 	opts.Paths = config.FromDataDir(filepath.Join(a.root.opts.Paths.DataDir, "accounts", id))
 	d, err := Prepare(a.ctx, opts)
@@ -171,7 +191,7 @@ func (a *accounts) Lookup(id string) (httpdoor.Handler, bool) {
 func (a *accounts) Pair(id string, start bool) (httpdoor.PairState, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !httpdoor.ValidAccountID(id) || a.ctx.Err() != nil {
+	if _, bad := a.broken[id]; bad || !httpdoor.ValidAccountID(id) || a.ctx.Err() != nil {
 		return httpdoor.PairState{}, errors.New("account unavailable")
 	}
 	entry := a.byID[id]

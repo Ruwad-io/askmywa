@@ -122,8 +122,9 @@ func Prepare(ctx context.Context, opts Options) (*Daemon, error) {
 	// Name shown in WhatsApp > Linked devices for new pairings.
 	deviceInfoOnce.Do(func() { wastore.SetOSInfo("WhatsApp MCP", [3]uint32{1, 0, 0}) })
 	d.sessionPhone = device.GetJID().User
+	// The original account keeps its full protocol log, as before named accounts.
 	clientLog := newWALogger(d.log, "whatsmeow")
-	if opts.AccountID != "" {
+	if opts.AccountID != "" && opts.AccountID != "primary" {
 		clientLog = &accountLogger{log: d.log}
 	}
 	d.cli = whatsmeow.NewClient(device, clientLog)
@@ -177,12 +178,13 @@ func Run(ctx context.Context, opts Options) error {
 			d.log.Warn("http door without --send-only: this server also keeps the message archive")
 		}
 		if opts.SendOnly && opts.PairMode == PairWait {
-			accounts, err := openAccounts(ctx, d)
-			if err != nil {
-				return err
+			// The original account keeps serving even if the registry cannot open.
+			if accounts, err := openAccounts(ctx, d); err != nil {
+				d.log.Error("named accounts unavailable: only the original account is served", "error", err)
+			} else {
+				defer accounts.close()
+				cfg.Accounts = accounts
 			}
-			defer accounts.close()
-			cfg.Accounts = accounts
 		}
 		go func() { errCh <- httpdoor.Serve(ctx, cfg, d) }()
 	}
