@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"askmywa/internal/config"
 	"go.mau.fi/whatsmeow/proto/waAdv"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 )
 
 func TestAccountRegistryRestoresOriginalAndIsolatedIdentities(t *testing.T) {
@@ -55,6 +57,8 @@ func TestAccountRegistryRestoresOriginalAndIsolatedIdentities(t *testing.T) {
 	if !root.cli.PrePairCallback(primaryPhone, "", "") || extra.daemon.cli.PrePairCallback(primaryPhone, "", "") || !extra.daemon.cli.PrePairCallback(otherPhone, "", "") {
 		t.Fatal("account identity collision")
 	}
+	// The number is bound only once WhatsApp confirms the pairing.
+	extra.daemon.cli.DangerousInternals().DispatchEvent(&events.PairSuccess{ID: otherPhone})
 	registry.close()
 	root.Close()
 	root, err = Prepare(ctx, opts)
@@ -122,6 +126,7 @@ func TestOriginalAccountMayMoveToAFreeNumber(t *testing.T) {
 	if !root.cli.PrePairCallback(moved, "", "") {
 		t.Fatal("the original account cannot move to a new number")
 	}
+	root.cli.DangerousInternals().DispatchEvent(&events.PairSuccess{ID: moved})
 	saved, err := os.ReadFile(filepath.Join(opts.Paths.DataDir, "account-identity"))
 	if err != nil || string(saved) != moved.User {
 		t.Fatalf("saved identity %q, %v", saved, err)
@@ -195,6 +200,15 @@ func TestUnreadableAccountFolderIsSkipped(t *testing.T) {
 	}
 	if root.cli.PrePairCallback(types.NewJID("33600000002", types.DefaultUserServer), "", "") {
 		t.Fatal("the damaged account's number was given away")
+	}
+	if _, err := registry.Delete(broken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the damaged folder was kept")
+	}
+	if !root.cli.PrePairCallback(types.NewJID("33600000002", types.DefaultUserServer), "", "") {
+		t.Fatal("a deleted account kept its number")
 	}
 }
 

@@ -239,18 +239,29 @@ func TestStrictBody(t *testing.T) {
 	}
 }
 
-type fakeAccounts map[string]Handler
+type fakeAccounts struct {
+	handlers map[string]Handler
+	deleted  []string
+}
 
-func (a fakeAccounts) Lookup(id string) (Handler, bool) { h, ok := a[id]; return h, ok }
-func (a fakeAccounts) Pair(id string, start bool) (PairState, error) {
+func (a *fakeAccounts) Lookup(id string) (Handler, bool) { h, ok := a.handlers[id]; return h, ok }
+func (a *fakeAccounts) Pair(id string, start bool) (PairState, error) {
 	return PairState{State: "starting"}, nil
+}
+func (a *fakeAccounts) Delete(id string) (bool, error) {
+	if id == "primary" {
+		return false, ErrOriginalAccount
+	}
+	a.deleted = append(a.deleted, id)
+	delete(a.handlers, id)
+	return true, nil
 }
 
 func TestRepliesToSamePersonUseDistinctAccounts(t *testing.T) {
 	primary, second := &fake{}, &fake{}
 	const id = "11111111-1111-4111-8111-111111111111"
 	door := newDoor(t, primary, Limits{PerDay: 10, PerMinute: 10}, nil)
-	door.cfg.Accounts = fakeAccounts{"primary": primary, id: second}
+	door.cfg.Accounts = &fakeAccounts{handlers: map[string]Handler{"primary": primary, id: second}}
 	for _, account := range []string{"primary", id} {
 		for range 2 {
 			got := call(door, "POST", "/v1/accounts/"+account+"/send", "Bearer "+token, `{"to":"+33600000098","text":"`+account+`","idempotency_key":"same-key-123"}`)
@@ -268,5 +279,51 @@ func TestRepliesToSamePersonUseDistinctAccounts(t *testing.T) {
 	}
 	if got := call(door, "POST", "/v1/accounts/"+id+"/pair", "", "{}"); got.Code != 401 {
 		t.Fatal("unprotected pairing")
+	}
+}
+
+func TestSendLimitsArePerNumber(t *testing.T) {
+	primary, second := &fake{}, &fake{}
+	const id = "11111111-1111-4111-8111-111111111111"
+	door := newDoor(t, primary, Limits{PerDay: 10, PerMinute: 1}, nil)
+	door.cfg.Accounts = &fakeAccounts{handlers: map[string]Handler{"primary": primary, id: second}}
+	send := func(path, key string) int {
+		return call(door, "POST", path, "Bearer "+token, `{"to":"+33600000098","text":"x","idempotency_key":"`+key+`"}`).Code
+	}
+	if code := send("/v1/send", "key-00001"); code != 200 {
+		t.Fatalf("first send: %d", code)
+	}
+	// The historical route and the original account's named route share one limit.
+	if code := send("/v1/accounts/primary/send", "key-00002"); code != http.StatusTooManyRequests {
+		t.Fatalf("second send of the original number: %d", code)
+	}
+	if code := send("/v1/accounts/"+id+"/send", "key-00003"); code != 200 {
+		t.Fatalf("another number was blocked: %d", code)
+	}
+	if len(primary.sends) != 1 || len(second.sends) != 1 {
+		t.Fatalf("sends: %v %v", primary.sends, second.sends)
+	}
+}
+
+func TestDeleteAccountRoute(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	accounts := &fakeAccounts{handlers: map[string]Handler{"primary": &fake{}, id: &fake{}}}
+	door := newDoor(t, &fake{}, Limits{PerDay: 10, PerMinute: 10}, nil)
+	door.cfg.Accounts = accounts
+	if got := call(door, "DELETE", "/v1/accounts/"+id, "", ""); got.Code != 401 || len(accounts.deleted) != 0 {
+		t.Fatal("unprotected deletion")
+	}
+	got := call(door, "DELETE", "/v1/accounts/"+id, "Bearer "+token, "")
+	if got.Code != 200 || strings.TrimSpace(got.Body.String()) != `{"deleted":true,"unlinked":true}` || len(accounts.deleted) != 1 {
+		t.Fatalf("delete: %d %s", got.Code, got.Body.String())
+	}
+	if got := call(door, "DELETE", "/v1/accounts/primary", "Bearer "+token, ""); got.Code != 400 {
+		t.Fatalf("original account: %d", got.Code)
+	}
+	if got := call(door, "GET", "/v1/accounts/"+id, "Bearer "+token, ""); got.Code != 404 {
+		t.Fatalf("GET on an account: %d", got.Code)
+	}
+	if got := call(door, "DELETE", "/v1/accounts/not-a-uuid", "Bearer "+token, ""); got.Code != 404 {
+		t.Fatalf("invalid id: %d", got.Code)
 	}
 }

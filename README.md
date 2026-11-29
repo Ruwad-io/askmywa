@@ -233,8 +233,16 @@ A named account sends signed webhook events with type `account.message` and
 its `account_id`. Deduplicate by account and message ID. Persist the whole
 volume, including the `accounts/` directory, across restarts. A named account
 stays bound to the first number it pairs; the original account may move to a
-number no other account holds. An account folder that cannot be opened is
-logged and skipped: the other accounts keep running.
+number no other account holds. A number is bound once WhatsApp confirms the
+pairing. A number another account holds ends the pairing in state `failed`;
+the cause goes to the log, without the number. An account folder that cannot
+be opened is logged and skipped: the other accounts keep running.
+`DELETE /v1/accounts/{id}` unlinks a named account from WhatsApp, erases its
+folder and frees its number. It answers `{"deleted":true,"unlinked":…}`:
+`unlinked` is false when WhatsApp could not be reached, and the owner then
+removes the device in WhatsApp > Linked devices. The original account cannot
+be deleted. Send limits apply per number: each account has its own
+per-minute and per-day counts.
 
 **Docker.** `whatsapp-go/Dockerfile` builds the send-only server: data on the
 `/data` volume, door on `[::]:8080`, and an entrypoint that gives the volume
