@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -37,11 +38,36 @@ type Handler interface {
 	DoorSend(ctx context.Context, digits, text string) (Sent, error)
 }
 
+// Accounts selects a session before any lookup or send. Only Pair(create=true)
+// may allocate a new account, using the caller's stable id as its idempotency key.
+type Accounts interface {
+	Lookup(id string) (Handler, bool)
+	Pair(id string, start bool) (PairState, error)
+	// Delete unlinks a named account, erases its folder and frees its number.
+	// unlinked is false when WhatsApp could not be reached to unlink it.
+	Delete(id string) (unlinked bool, err error)
+}
+
+// ErrOriginalAccount refuses to delete the original account.
+var ErrOriginalAccount = errors.New("the original account cannot be deleted")
+
+type PairState struct {
+	State     string     `json:"state"`
+	QR        []byte     `json:"qr,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Phone     string     `json:"phone,omitempty"`
+}
+
+var accountID = regexp.MustCompile(`^(primary|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$`)
+
+func ValidAccountID(id string) bool { return accountID.MatchString(id) }
+
 // Status is the door's view of the connection.
 type Status struct {
-	Connected bool `json:"connected"`
-	LoggedIn  bool `json:"logged_in"`
-	SendOnly  bool `json:"send_only"`
+	Connected bool   `json:"connected"`
+	LoggedIn  bool   `json:"logged_in"`
+	SendOnly  bool   `json:"send_only"`
+	Phone     string `json:"phone,omitempty"`
 }
 
 // Sent is a delivered message.
@@ -58,10 +84,11 @@ type Limits struct {
 
 // Config configures Serve.
 type Config struct {
-	Addr   string
-	Token  string
-	Limits Limits
-	Log    *slog.Logger
+	Accounts Accounts
+	Addr     string
+	Token    string
+	Limits   Limits
+	Log      *slog.Logger
 	// Now is the clock (tests).
 	Now func() time.Time
 }
@@ -86,10 +113,16 @@ type Door struct {
 	h   Handler
 
 	mu      sync.Mutex
-	minute  []time.Time
-	day     []time.Time
-	done    map[string]doneSend // idempotency key -> result
+	windows map[string]*sendWindow // account id -> its recent sends
+	done    map[string]doneSend    // idempotency key -> result
 	pending map[string]bool
+}
+
+// sendWindow holds one number's recent sends: WhatsApp bans a number, so each
+// number has its own limits.
+type sendWindow struct {
+	minute []time.Time
+	day    []time.Time
 }
 
 type doneSend struct {
@@ -106,7 +139,7 @@ func New(cfg Config, h Handler) *Door {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	return &Door{cfg: cfg, h: h, done: map[string]doneSend{}, pending: map[string]bool{}}
+	return &Door{cfg: cfg, h: h, windows: map[string]*sendWindow{}, done: map[string]doneSend{}, pending: map[string]bool{}}
 }
 
 // Serve listens until ctx ends.
@@ -127,7 +160,7 @@ func Serve(ctx context.Context, cfg Config, h Handler) error {
 		defer cancel()
 		_ = srv.Shutdown(shut)
 	}()
-	door.cfg.Log.Info("http door listening", "addr", ln.Addr().String(), "per_minute", cfg.Limits.PerMinute, "per_day", cfg.Limits.PerDay)
+	door.cfg.Log.Info("http door listening", "addr", ln.Addr().String(), "per_minute", cfg.Limits.PerMinute, "per_day", cfg.Limits.PerDay, "limits", "per number")
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -141,21 +174,64 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
+	path := r.URL.Path
+	id := "primary"
+	h := d.h
+	if rest, ok := strings.CutPrefix(path, "/v1/accounts/"); ok {
+		var op string
+		var hasOp bool
+		id, op, hasOp = strings.Cut(rest, "/")
+		if !ValidAccountID(id) || d.cfg.Accounts == nil {
+			writeError(w, http.StatusNotFound, "unknown account")
+			return
+		}
+		if !hasOp {
+			if r.Method != http.MethodDelete {
+				writeError(w, http.StatusNotFound, "not found")
+				return
+			}
+			unlinked, err := d.cfg.Accounts.Delete(id)
+			switch {
+			case errors.Is(err, ErrOriginalAccount):
+				writeError(w, http.StatusBadRequest, ErrOriginalAccount.Error())
+			case err != nil:
+				writeError(w, http.StatusServiceUnavailable, "deletion unavailable: retry")
+			default:
+				writeJSON(w, http.StatusOK, map[string]bool{"deleted": true, "unlinked": unlinked})
+			}
+			return
+		}
+		if op == "pair" && (r.Method == http.MethodPost || r.Method == http.MethodGet) {
+			state, err := d.cfg.Accounts.Pair(id, r.Method == http.MethodPost)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "pairing unavailable")
+				return
+			}
+			writeJSON(w, http.StatusOK, state)
+			return
+		}
+		h, ok = d.cfg.Accounts.Lookup(id)
+		if !ok {
+			writeError(w, http.StatusNotFound, "unknown account")
+			return
+		}
+		path = "/v1/" + op
+	}
 	switch {
-	case r.Method == http.MethodGet && r.URL.Path == "/v1/status":
-		st, err := d.h.DoorStatus(r.Context())
+	case r.Method == http.MethodGet && path == "/v1/status":
+		st, err := h.DoorStatus(r.Context())
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "status unavailable")
 			return
 		}
 		writeJSON(w, http.StatusOK, st)
-	case r.Method == http.MethodGet && r.URL.Path == "/v1/contact":
+	case r.Method == http.MethodGet && path == "/v1/contact":
 		digits, ok := phoneDigits(r.URL.Query().Get("phone"))
 		if !ok {
 			writeError(w, http.StatusBadRequest, "phone: international number, + then 8 to 15 digits")
 			return
 		}
-		name, err := d.h.DoorContactName(r.Context(), digits)
+		name, err := h.DoorContactName(r.Context(), digits)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "contact lookup failed")
 			return
@@ -167,8 +243,8 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out.Name = &name
 		}
 		writeJSON(w, http.StatusOK, out)
-	case r.Method == http.MethodPost && r.URL.Path == "/v1/send":
-		d.send(w, r)
+	case r.Method == http.MethodPost && path == "/v1/send":
+		d.send(w, r, id, h)
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 	}
@@ -190,7 +266,7 @@ type sendBody struct {
 	Key  string `json:"idempotency_key"`
 }
 
-func (d *Door) send(w http.ResponseWriter, r *http.Request) {
+func (d *Door) send(w http.ResponseWriter, r *http.Request, id string, h Handler) {
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -219,6 +295,8 @@ func (d *Door) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	key = id + ":" + key
+
 	// A key already used answers first, whatever the connection does now.
 	d.mu.Lock()
 	now := d.cfg.Now()
@@ -240,7 +318,7 @@ func (d *Door) send(w http.ResponseWriter, r *http.Request) {
 	d.mu.Unlock()
 
 	// Not paired or not connected: a clean refusal, nothing left.
-	if st, err := d.h.DoorStatus(r.Context()); err != nil || !st.LoggedIn || !st.Connected {
+	if st, err := h.DoorStatus(r.Context()); err != nil || !st.LoggedIn || !st.Connected {
 		writeError(w, http.StatusServiceUnavailable, "WhatsApp is not connected: nothing was sent")
 		return
 	}
@@ -253,17 +331,22 @@ func (d *Door) send(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "this send is already in progress")
 		return
 	}
-	if len(d.minute) >= d.cfg.Limits.PerMinute || len(d.day) >= d.cfg.Limits.PerDay {
+	win := d.windows[id]
+	if win == nil {
+		win = &sendWindow{}
+		d.windows[id] = win
+	}
+	if len(win.minute) >= d.cfg.Limits.PerMinute || len(win.day) >= d.cfg.Limits.PerDay {
 		d.mu.Unlock()
 		writeError(w, http.StatusTooManyRequests, "send limit reached: nothing was sent")
 		return
 	}
 	d.pending[key] = true
-	d.minute = append(d.minute, now)
-	d.day = append(d.day, now)
+	win.minute = append(win.minute, now)
+	win.day = append(win.day, now)
 	d.mu.Unlock()
 
-	sent, err := d.h.DoorSend(r.Context(), digits, text)
+	sent, err := h.DoorSend(r.Context(), digits, text)
 
 	d.mu.Lock()
 	delete(d.pending, key)
@@ -315,8 +398,13 @@ func (d *Door) prune(now time.Time) {
 		}
 		return ts[i:]
 	}
-	d.minute = keep(d.minute, time.Minute)
-	d.day = keep(d.day, 24*time.Hour)
+	for id, win := range d.windows {
+		win.minute = keep(win.minute, time.Minute)
+		win.day = keep(win.day, 24*time.Hour)
+		if len(win.day) == 0 {
+			delete(d.windows, id)
+		}
+	}
 	for k, v := range d.done {
 		if now.Sub(v.at) >= 24*time.Hour {
 			delete(d.done, k)

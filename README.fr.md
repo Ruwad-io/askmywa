@@ -198,6 +198,31 @@ les plus anciens tombent au-delà) : un redémarrage perd ce qui n'était pas
 encore livré. Fonctionne avec `--send-only` : le message atteint le webhook et
 askmywa ne garde rien.
 
+**Plusieurs numéros.** En mode serveur avec `--send-only --pair wait`,
+le compte `primary` conserve sa base de session existante. Pour un autre
+numéro, l’application choisit un UUIDv4 et appelle
+`POST /v1/accounts/{id}/pair`. Elle lit ensuite `GET /v1/accounts/{id}/pair`.
+À l’état `qr`, elle affiche le PNG en base64 du champ `qr` jusqu’à
+`expires_at`. À l’état `connected`, `phone` donne le numéro associé.
+L’affichage est réservé au propriétaire connecté, sans cache ni journal du QR.
+L’état, le carnet et l’envoi du compte passent par `/v1/accounts/{id}/`.
+Les routes historiques `/v1/` gardent le compte principal. Le webhook signé
+d’un compte supplémentaire porte le type `account.message` et son
+`account_id`. Dédoublonnez par compte et identifiant de message. Conservez
+tout le volume, répertoire `accounts/` compris, entre deux redémarrages.
+Un compte nommé reste lié au premier numéro appairé ; le compte principal peut
+passer à un numéro qu’aucun autre compte ne tient. Le numéro est lié quand
+WhatsApp confirme l’appairage. Un numéro tenu par un autre compte termine
+l’appairage à l’état `failed` ; la cause va au journal, sans le numéro. Un
+dossier de compte illisible est journalisé et ignoré : les autres comptes
+continuent. `DELETE /v1/accounts/{id}` délie un compte nommé de WhatsApp,
+efface son dossier et libère son numéro. La réponse est
+`{"deleted":true,"unlinked":…}` : `unlinked` vaut false quand WhatsApp
+n’a pas pu être joint, et le propriétaire retire alors l’appareil dans
+WhatsApp > Appareils connectés. Le compte principal ne peut pas être
+supprimé. Les plafonds d’envoi sont comptés par numéro : chaque compte a
+ses propres plafonds par minute et par jour.
+
 **Docker.** `whatsapp-go/Dockerfile` construit le serveur en envoi seul :
 données sur le volume `/data`, porte sur `[::]:8080`, et un point d'entrée qui
 donne le volume à un utilisateur `askmywa` sans privilèges puis abandonne
