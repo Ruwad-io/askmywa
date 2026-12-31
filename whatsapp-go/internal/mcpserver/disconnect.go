@@ -46,7 +46,7 @@ func (s *Server) disconnect(ctx context.Context, _ *mcp.CallToolRequest, in Disc
 		out.Steps = append(out.Steps, "Stop and remove the background service")
 	}
 	if in.DeleteArchive {
-		out.Steps = append(out.Steps, "Delete the message archive, downloaded attachments and logs ("+s.paths.DataDir+", "+s.paths.LogDir+")")
+		out.Steps = append(out.Steps, "Delete the message archive, downloaded attachments, speech models and logs ("+s.paths.DataDir+", "+s.paths.LogDir+")")
 	}
 	if len(out.Steps) == 0 {
 		out.Done = true
@@ -83,7 +83,7 @@ func (s *Server) disconnect(ctx context.Context, _ *mcp.CallToolRequest, in Disc
 }
 
 // deleteArchive removes what the daemon wrote: session, archive, socket,
-// downloaded media and logs. The send folder, which holds the user's own
+// downloaded media, speech models and logs. The send folder, which holds the user's own
 // files, is left alone even when it lives inside the data directory.
 func (s *Server) deleteArchive() error {
 	s.storeMu.Lock()
@@ -105,6 +105,7 @@ func (s *Server) deleteArchive() error {
 		}
 	}
 	remove(s.paths.MediaDir)
+	remove(s.paths.VoiceDir)
 	remove(s.paths.LogDir)
 	// Remove the data directory itself when nothing of the user's is left in it.
 	_ = os.Remove(filepath.Dir(s.paths.MediaDir))

@@ -171,8 +171,9 @@ func TestDisconnectPreviewsThenUnlinks(t *testing.T) {
 		}
 	}
 	must(os.MkdirAll(h.paths.MediaDir+"/chat", 0o700))
+	must(os.MkdirAll(h.paths.VoiceDir, 0o700))
 	must(os.MkdirAll(h.paths.SendRoot, 0o700))
-	for _, f := range []string{h.paths.SessionDB, h.paths.MessagesDB, h.paths.MessagesDB + "-wal", h.paths.MediaDir + "/chat/p.jpg", h.paths.SendRoot + "/mine.pdf"} {
+	for _, f := range []string{h.paths.SessionDB, h.paths.MessagesDB, h.paths.MessagesDB + "-wal", h.paths.MediaDir + "/chat/p.jpg", h.paths.VoiceDir + "/ar.tzf.gz", h.paths.SendRoot + "/mine.pdf"} {
 		must(os.WriteFile(f, []byte("x"), 0o600))
 	}
 
@@ -199,7 +200,7 @@ func TestDisconnectPreviewsThenUnlinks(t *testing.T) {
 	if h.sender.calls[len(h.sender.calls)-1] != "logout" || len(svc.actions) != 1 || svc.actions[0] != "uninstall" {
 		t.Errorf("calls %v actions %v", h.sender.calls, svc.actions)
 	}
-	for _, gone := range []string{h.paths.SessionDB, h.paths.MessagesDB, h.paths.MessagesDB + "-wal", h.paths.MediaDir} {
+	for _, gone := range []string{h.paths.SessionDB, h.paths.MessagesDB, h.paths.MessagesDB + "-wal", h.paths.MediaDir, h.paths.VoiceDir} {
 		if _, err := os.Stat(gone); err == nil {
 			t.Errorf("%s still exists", gone)
 		}
