@@ -60,6 +60,14 @@ La recherche ignore les majuscules et les accents : « ecole » trouve « école
 
 **Pour envoyer un fichier**, posez-le d'abord dans le dossier **Documents > WhatsApp MCP** (il est créé automatiquement). Claude ne peut envoyer que les fichiers de ce dossier : c'est voulu, pour qu'il ne puisse pas fouiller le reste de votre ordinateur. Vous pouvez choisir un autre dossier dans les réglages de l'extension.
 
+## Mises à jour
+
+À partir de la version 0.3.0, askmywa se met à jour tout seul : une fois par jour, il regarde sur GitHub si une nouvelle version est sortie, vérifie qu'elle est bien signée par le projet, puis passe dessus. Vous n'avez rien à télécharger, et WhatsApp reste connecté. Si une nouvelle version ne démarre pas sur votre ordinateur, il revient à la précédente.
+
+Pour couper les mises à jour automatiques, décochez **Automatic updates** dans les réglages de l'extension.
+
+Si vous avez la version 0.1.0 ou 0.2.0, installez la nouvelle à la main une dernière fois : téléchargez [`askmywa.mcpb`](https://github.com/Ruwad-io/askmywa/releases/latest/download/askmywa.mcpb) et double-cliquez dessus.
+
 ## Vos données
 
 - **L'archive est stockée sur votre ordinateur.** Aucun serveur de ce projet ne la reçoit.
@@ -101,7 +109,7 @@ Dans un terminal (sur le Pi, en vous y connectant en SSH), une seule commande t�
 curl -fsSL https://github.com/Ruwad-io/askmywa/releases/latest/download/install.sh | sh
 ```
 
-Relancez-la pour mettre à jour. Avec [Homebrew](https://brew.sh), sur Mac ou Linux :
+askmywa se met ensuite à jour tout seul (`askmywa auto-update off` pour l'éviter). Avec [Homebrew](https://brew.sh), sur Mac ou Linux, c'est `brew upgrade` qui met à jour :
 
 ```bash
 brew install ruwad-io/tap/askmywa

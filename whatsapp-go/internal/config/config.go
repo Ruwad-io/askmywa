@@ -8,6 +8,8 @@
 //	messages.db   message history, contacts and chats written by the daemon
 //	daemon.sock   Unix socket the MCP server uses to send and download
 //	files/        the only directory files may be sent from; downloads land in files/media
+//	voice/        speech models, once voice-setup has run
+//	updates/      newer versions of askmywa, downloaded by the daemon
 //
 // The directory can be moved with ASKMYWA_DATA_DIR, and the send root
 // with ASKMYWA_SEND_ROOT.
@@ -50,6 +52,8 @@ type Paths struct {
 	LogDir   string
 	// VoiceDir holds the speech models, once voice-setup has run.
 	VoiceDir string
+	// UpdateDir holds the versions askmywa downloaded to update itself.
+	UpdateDir string
 }
 
 // Default returns the paths for the current user, honouring the environment overrides.
@@ -68,6 +72,26 @@ func Default() (Paths, error) {
 		p.SendRoot = root
 	}
 	return p, nil
+}
+
+// ProgramEnv holds the path of the program the user installed, for a newer
+// version that program handed over to (package update).
+const ProgramEnv = "ASKMYWA_PROGRAM"
+
+// Program returns the path of the installed program: the one the background
+// service and MCP clients start, whichever version then runs.
+func Program() string {
+	if p := os.Getenv(ProgramEnv); p != "" {
+		return p
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return AppName
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		return resolved
+	}
+	return exe
 }
 
 // Getenv reads ASKMYWA_<name>, falling back to the pre-rename WHATSAPP_MCP_<name>.
@@ -136,6 +160,7 @@ func FromDataDir(dataDir string) Paths {
 		MediaDir:   filepath.Join(dataDir, "files", "media"),
 		LogDir:     filepath.Join(dataDir, "logs"),
 		VoiceDir:   filepath.Join(dataDir, "voice"),
+		UpdateDir:  filepath.Join(dataDir, "updates"),
 	}
 }
 

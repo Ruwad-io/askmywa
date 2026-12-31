@@ -83,8 +83,8 @@ func (s *Server) disconnect(ctx context.Context, _ *mcp.CallToolRequest, in Disc
 }
 
 // deleteArchive removes what the daemon wrote: session, archive, socket,
-// downloaded media, speech models and logs. The send folder, which holds the user's own
-// files, is left alone even when it lives inside the data directory.
+// downloaded media, speech models, logs and downloaded versions. The send folder,
+// which holds the user's own files, is left alone even when it lives inside the data directory.
 func (s *Server) deleteArchive() error {
 	s.storeMu.Lock()
 	if s.store != nil {
@@ -107,6 +107,8 @@ func (s *Server) deleteArchive() error {
 	remove(s.paths.MediaDir)
 	remove(s.paths.VoiceDir)
 	remove(s.paths.LogDir)
+	// On Windows this very program may be running from there.
+	_ = os.RemoveAll(s.paths.UpdateDir)
 	// Remove the data directory itself when nothing of the user's is left in it.
 	_ = os.Remove(filepath.Dir(s.paths.MediaDir))
 	_ = os.Remove(s.paths.DataDir)

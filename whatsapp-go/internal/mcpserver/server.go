@@ -29,6 +29,9 @@ import (
 // Version is set by main from the build.
 var Version = "dev"
 
+// Updates says how this copy is kept up to date, in plain words; set by main.
+var Updates = func() string { return "" }
+
 // Icons are the server's logo, shown by MCP clients that display server
 // icons; main sets them from the embedded assets/logo.svg.
 var Icons []mcp.Icon

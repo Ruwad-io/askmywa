@@ -96,6 +96,8 @@ type TranscribeResult struct {
 
 // StatusResult describes the daemon.
 type StatusResult struct {
+	// Version is the daemon's; empty before 0.3.0.
+	Version   string       `json:"version,omitempty"`
 	Connected bool         `json:"connected"`
 	LoggedIn  bool         `json:"logged_in"`
 	JID       string       `json:"jid,omitempty"`

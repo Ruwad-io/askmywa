@@ -31,6 +31,7 @@ import (
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 
+	"askmywa/internal/config"
 	"askmywa/internal/media"
 )
 
@@ -45,15 +46,7 @@ const MaxLength = time.Hour
 // ErrNotInstalled is returned while no speech model is there. It gives the
 // full path of the program: with the Claude Desktop extension, there is no
 // askmywa command.
-var ErrNotInstalled = fmt.Errorf("voice note transcription is not set up on this computer: run `%s voice-setup` once in a terminal (it downloads the speech models, about 100 MB)", program())
-
-func program() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return "askmywa"
-	}
-	return quoted(runtime.GOOS, exe)
-}
+var ErrNotInstalled = fmt.Errorf("voice note transcription is not set up on this computer: run `%s voice-setup` once in a terminal (it downloads the speech models, about 100 MB)", quoted(runtime.GOOS, config.Program()))
 
 // quoted writes a program path as a terminal takes it. PowerShell, the
 // default terminal on Windows, runs a quoted path only after "&".

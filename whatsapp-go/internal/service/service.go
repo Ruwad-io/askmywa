@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"askmywa/internal/config"
@@ -83,6 +84,21 @@ func Install(binary string, paths config.Paths, extra []string) (Installed, erro
 		return Installed{}, fmt.Errorf("remove the service installed as whatsapp-mcp: %w", err)
 	}
 	return platformInstall(DaemonArgs(abs, paths, extra), paths)
+}
+
+// Runs reports whether the installed service starts binary, rather than
+// another copy of askmywa.
+func Runs(binary string, paths config.Paths) bool {
+	abs, err := resolveBinary(binary)
+	if err != nil {
+		return false
+	}
+	path, _, err := platformDefinition(DaemonArgs(abs, paths, nil), paths)
+	if err != nil {
+		return false
+	}
+	definition, err := os.ReadFile(path)
+	return err == nil && startsProgram(runtime.GOOS, definition, abs)
 }
 
 // Definition returns the path and content Install would write, without
@@ -181,6 +197,9 @@ func (m Manager) Install(p config.Paths) error {
 	_, err := Install(m.Binary, p, nil)
 	return err
 }
+
+// Runs reports whether the registered service starts this program.
+func (m Manager) Runs(p config.Paths) bool { return Runs(m.Binary, p) }
 
 // Restart restarts the service.
 func (m Manager) Restart() error { return Restart() }

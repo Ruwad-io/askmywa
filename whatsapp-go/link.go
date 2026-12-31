@@ -35,6 +35,9 @@ func runLink(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := handOver(paths); err != nil {
+		return err
+	}
 	ctx, cancel := signalContext()
 	defer cancel()
 	client := ipc.NewClient(paths.Socket)

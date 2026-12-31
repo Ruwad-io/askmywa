@@ -147,3 +147,40 @@ func TestOnlyLiveVoiceNotesAreQueued(t *testing.T) {
 		t.Errorf("queued %q, want A B", got)
 	}
 }
+
+// An update restarts the daemon: it must wait for work in progress.
+func TestBusyWhileWorking(t *testing.T) {
+	d, v := voiceDaemon(t, slog.New(slog.DiscardHandler))
+	if d.busy() {
+		t.Fatal("an idle daemon says it is busy")
+	}
+	p := putVoice(t, d, "V1", "audio")
+	d.queueVoice(p)
+	if !d.busy() {
+		t.Error("a voice note is waiting")
+	}
+	<-d.voiceQueue
+	busyInside := false
+	d.voice = watchVoice{v, func() { busyInside = d.busy() }}
+	raw := []byte(`{"message_id":"V1","chat_jid":"` + voiceChat + `"}`)
+	if _, err := d.Handle(context.Background(), ipc.MethodTranscribe, raw); err != nil {
+		t.Fatal(err)
+	}
+	if !busyInside || d.busy() {
+		t.Errorf("during a request: %v, after: %v", busyInside, d.busy())
+	}
+	d.pair.active = true
+	if !d.busy() {
+		t.Error("a pairing code is waiting")
+	}
+}
+
+type watchVoice struct {
+	*fakeVoice
+	watch func()
+}
+
+func (w watchVoice) Transcribe(ctx context.Context, ogg []byte) (transcribe.Result, error) {
+	w.watch()
+	return w.fakeVoice.Transcribe(ctx, ogg)
+}

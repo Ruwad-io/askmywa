@@ -118,13 +118,15 @@ type StatusOutput struct {
 	Account           string `json:"account,omitempty" jsonschema:"the linked account"`
 	PairingInProgress bool   `json:"pairing_in_progress,omitempty" jsonschema:"a pairing code is waiting to be typed on the phone"`
 	SendFolder        string `json:"send_folder,omitempty" jsonschema:"files must be in this folder to be sent"`
+	Version           string `json:"version,omitempty" jsonschema:"version of askmywa the background service runs"`
+	Updates           string `json:"updates,omitempty" jsonschema:"how askmywa is kept up to date, in plain words"`
 	Messages          int    `json:"messages"`
 	Chats             int    `json:"chats"`
 	NextStep          string `json:"next_step" jsonschema:"what to do next, in plain words"`
 }
 
 func (s *Server) status(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, StatusOutput, error) {
-	out := StatusOutput{SendFolder: s.paths.SendRoot}
+	out := StatusOutput{SendFolder: s.paths.SendRoot, Updates: Updates()}
 	if s.svc != nil {
 		out.ServiceInstalled = s.svc.Loaded()
 	}
@@ -138,6 +140,7 @@ func (s *Server) status(ctx context.Context, _ *mcp.CallToolRequest, _ struct{})
 		return nil, out, nil
 	}
 	out.ServiceRunning = true
+	out.Version = st.Version
 	out.Linked, out.Connected = st.LoggedIn, st.Connected
 	out.Account = strings.TrimSuffix(st.JID, "@s.whatsapp.net")
 	out.PairingInProgress = st.Pairing

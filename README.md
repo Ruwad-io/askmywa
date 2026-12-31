@@ -18,6 +18,7 @@ It links to WhatsApp as a companion device through [whatsmeow](https://github.co
 - **Real names.** Senders are resolved when messages are stored, from your address book first, then the name people set for themselves. Phone numbers and WhatsApp's hidden `@lid` identifiers are merged into one contact.
 - **Full-text search.** Accent- and case-insensitive: `ecole` finds `école`.
 - **Voice notes as text, if you want them.** After `askmywa voice-setup`, voice notes are turned into text on your computer as they arrive, so search finds them too. French, Arabic and English by default, about 75 languages in all. This is a first version: see its [limits](whatsapp-go/README.md#voice-notes-prototype).
+- **Automatic updates.** From version 0.3.0, askmywa looks for a new release once a day and switches to it by itself, after checking that the project signed it. You can [turn this off](whatsapp-go/README.md#automatic-updates).
 - **Typed tools.** Every tool declares its input and output schema, paginates with a cursor and returns errors that say how to fix the call.
 - **Sending previews by default.** `send_message`, `send_file` and `send_audio_message` return a preview unless `confirm=true` is supplied. The assistant is instructed to show you the exact recipient and content and obtain your approval before confirming. askmywa cannot independently verify that the assistant obtained your agreement; there is no separate approval window.
 - **No network port by default.** The MCP server talks to the WhatsApp daemon over a private Unix socket. Files can only be sent from one configured folder.
@@ -66,7 +67,7 @@ On Linux, a Raspberry Pi or a Mac, one command downloads the right build, checks
 curl -fsSL https://github.com/Ruwad-io/askmywa/releases/latest/download/install.sh | sh
 ```
 
-Run it again to upgrade. Add `sh -s -- --no-service` after the pipe to install only the binary. If the ChatGPT desktop app or Codex is set up for your user (`~/.codex`), the installer also adds askmywa to their MCP servers; quit and reopen ChatGPT to use it, or pass `--no-codex` to skip this.
+askmywa then keeps itself up to date. Add `sh -s -- --no-service` after the pipe to install only the binary. If the ChatGPT desktop app or Codex is set up for your user (`~/.codex`), the installer also adds askmywa to their MCP servers; quit and reopen ChatGPT to use it, or pass `--no-codex` to skip this.
 
 With [Homebrew](https://brew.sh) on Mac or Linux:
 

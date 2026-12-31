@@ -28,6 +28,9 @@ func (d *Daemon) Handle(ctx context.Context, method string, params json.RawMessa
 		return "pong", nil
 	case ipc.MethodStatus:
 		return d.status(ctx)
+	}
+	defer d.work()()
+	switch method {
 	case ipc.MethodSendMessage:
 		var p ipc.SendMessageParams
 		if err := decode(params, &p); err != nil {
@@ -86,7 +89,8 @@ func (d *Daemon) status(ctx context.Context) (ipc.StatusResult, error) {
 		return ipc.StatusResult{}, err
 	}
 	res := ipc.StatusResult{Connected: d.cli.IsConnected(), LoggedIn: d.isLoggedIn(), SendRoot: d.opts.Paths.SendRoot,
-		MediaDir: d.opts.Paths.MediaDir, Counts: counts, Uptime: time.Since(d.started).Round(time.Second).String()}
+		MediaDir: d.opts.Paths.MediaDir, Counts: counts, Uptime: time.Since(d.started).Round(time.Second).String(),
+		Version: d.opts.Version}
 	d.mu.Lock()
 	res.LoggedOut = d.loggedOut
 	res.Pairing = d.pair.active && time.Now().Before(d.pair.expires)

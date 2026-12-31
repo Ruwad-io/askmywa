@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mdp/qrterminal"
@@ -51,6 +52,11 @@ type Options struct {
 	HTTP *httpdoor.Config
 	// Webhook, when set, posts each live message to another app (package webhook).
 	Webhook *webhook.Config
+	// Version is reported by the status request.
+	Version string
+	// Update, when set, runs beside the daemon once it is ready. Run stops
+	// and returns its error, if any. busy reports work in progress.
+	Update func(ctx context.Context, busy func() bool) error
 }
 
 // Daemon is the running service.
@@ -75,6 +81,22 @@ type Daemon struct {
 	voice      voiceEngine
 	voiceMu    sync.Mutex // one voice note at a time
 	voiceQueue chan ipc.DownloadParams
+
+	working atomic.Int32 // requests and background work in progress
+}
+
+// work marks the start of something a restart would cut short; the
+// returned function marks its end.
+func (d *Daemon) work() (done func()) {
+	d.working.Add(1)
+	return func() { d.working.Add(-1) }
+}
+
+func (d *Daemon) busy() bool {
+	d.mu.Lock()
+	pairing := d.pair.active
+	d.mu.Unlock()
+	return pairing || d.working.Load() > 0 || len(d.voiceQueue) > 0
 }
 
 // Prepare opens the stores, copies the legacy session if needed, syncs the
@@ -165,6 +187,8 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.HTTP != nil && opts.SendOnly && opts.PairMode == PairWait {
 		opts.AccountID = "primary"
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	d, err := Prepare(ctx, opts)
 	if err != nil {
 		return err
@@ -174,7 +198,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	d.startVoice(ctx)
 	d.startEvents(ctx)
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 3)
 	go func() { errCh <- ipc.Serve(ctx, p.Socket, d, d.log) }()
 	if opts.HTTP != nil {
 		cfg := *opts.HTTP
@@ -203,11 +227,19 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	d.log.Info("daemon ready", "data_dir", p.DataDir, "send_root", p.SendRoot)
+	if opts.Update != nil {
+		go func() {
+			if err := opts.Update(ctx, d.busy); err != nil {
+				errCh <- err
+			}
+		}()
+	}
 	select {
 	case <-ctx.Done():
 		d.log.Info("shutting down")
 		return nil
 	case err := <-errCh:
+		cancel() // the caller may start another daemon on the same socket
 		return err
 	}
 }

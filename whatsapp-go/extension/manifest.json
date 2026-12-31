@@ -36,7 +36,8 @@
         "serve"
       ],
       "env": {
-        "ASKMYWA_SEND_ROOT": "${user_config.send_folder}"
+        "ASKMYWA_SEND_ROOT": "${user_config.send_folder}",
+        "ASKMYWA_AUTO_UPDATE": "${user_config.auto_update}"
       },
       "platform_overrides": {
         "win32": {
@@ -52,6 +53,13 @@
       "description": "Claude can only send files that are inside this folder. Put a file here, then ask Claude to send it.",
       "required": true,
       "default": "${HOME}/Documents/WhatsApp MCP"
+    },
+    "auto_update": {
+      "type": "boolean",
+      "title": "Automatic updates",
+      "description": "Look for a new version once a day on GitHub, and switch to it once its signature is checked.",
+      "required": false,
+      "default": true
     }
   },
   "tools": [

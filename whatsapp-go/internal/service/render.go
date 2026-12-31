@@ -219,3 +219,16 @@ func utf16File(s string) []byte {
 	}
 	return out
 }
+
+// startsProgram reports whether a service definition, as written on goos,
+// runs the program at path.
+func startsProgram(goos string, definition []byte, path string) bool {
+	switch goos {
+	case "darwin":
+		return bytes.Contains(definition, []byte("<string>"+html.EscapeString(path)+"</string>"))
+	case "windows":
+		// Without the byte order mark utf16File starts with.
+		return bytes.Contains(definition, utf16File("<Command>" + html.EscapeString(path) + "</Command>")[2:])
+	}
+	return bytes.Contains(definition, []byte("ExecStart="+systemdQuote(path)+" "))
+}
