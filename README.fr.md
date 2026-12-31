@@ -66,7 +66,7 @@ La recherche ignore les majuscules et les accents : « ecole » trouve « école
 
 Pour couper les mises à jour automatiques, décochez **Automatic updates** dans les réglages de l'extension.
 
-Si vous avez la version 0.1.0 ou 0.2.0, installez la nouvelle à la main une dernière fois : téléchargez [`askmywa.mcpb`](https://github.com/Ruwad-io/askmywa/releases/latest/download/askmywa.mcpb) et double-cliquez dessus.
+Si vous avez la version 0.1.0 ou 0.2.0, installez la nouvelle à la main une dernière fois : téléchargez [`askmywa.mcpb`](https://github.com/Ruwad-io/askmywa/releases/latest/download/askmywa.mcpb), double-cliquez dessus, cliquez sur **Update**, vérifiez que l'extension est bien activée (**Enabled**), puis quittez et rouvrez Claude.
 
 ## Vos données
 
