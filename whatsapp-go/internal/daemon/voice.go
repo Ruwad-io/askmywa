@@ -38,9 +38,11 @@ func (d *Daemon) startVoice(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case p := <-d.voiceQueue:
+				done := d.work()
 				if _, err := d.transcribe(ctx, p); err != nil {
 					d.log.Warn("voice note not transcribed", "id", p.MessageID, "error", err)
 				}
+				done()
 			}
 		}
 	}()

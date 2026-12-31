@@ -159,6 +159,7 @@ jobs:
 
       - name: Build, sign and notarize
         env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           SIGNED_WINDOWS: ${{ needs.windows.result == 'success' && format('{0}/windows-signed', runner.temp) || '' }}
         run: |
           if [ -n "$SIGNED_WINDOWS" ]; then

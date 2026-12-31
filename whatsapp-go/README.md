@@ -19,7 +19,7 @@ Built on [whatsmeow](https://github.com/tulir/whatsmeow), the official [MCP Go S
 
 The simplest install is the Claude Desktop extension (Mac and Windows): download [`askmywa.mcpb`](https://github.com/Ruwad-io/askmywa/releases/latest/download/askmywa.mcpb) (also on [askmywa.com](https://askmywa.com)), double-click it, then ask Claude to connect WhatsApp (see [Pairing from Claude](#pairing-from-claude)). Prebuilt binaries for macOS, Windows (x64, ARM), Linux (x64, ARM64) and 32-bit Raspberry Pi kernels (`armv7`) are attached to the same releases.
 
-On Linux, a Raspberry Pi or a Mac, the installer picks the right archive, checks it against the release's `checksums.txt`, installs it in `~/.local/bin`, installs the service and offers to link WhatsApp. Run it again to upgrade. On macOS the program is `askmywa.app`, installed in `~/Applications` with `~/.local/bin/askmywa` linked to the binary inside it: the app is what gives the background service its name and logo in System Settings.
+On Linux, a Raspberry Pi or a Mac, the installer picks the right archive, checks it against the release's `checksums.txt`, installs it in `~/.local/bin`, installs the service and offers to link WhatsApp. It then [updates itself](#automatic-updates); running the installer again also upgrades it. On macOS the program is `askmywa.app`, installed in `~/Applications` with `~/.local/bin/askmywa` linked to the binary inside it: the app is what gives the background service its name and logo in System Settings.
 
 ```bash
 curl -fsSL https://github.com/Ruwad-io/askmywa/releases/latest/download/install.sh | sh
@@ -116,6 +116,16 @@ Only one process may use a WhatsApp session at a time. Never run `askmywa daemon
 ```
 
 Use the absolute path: `~` is not expanded in this file. Restart Claude Desktop afterwards (Cmd+Q, then reopen). `serve` reads the archive directly, so reading works even when the daemon is down. Sending and downloading need the daemon.
+
+## Automatic updates
+
+From version 0.3.0, askmywa keeps itself up to date: once a day the background service looks for a new release on GitHub, and switches to it when nothing is in progress. The update is accepted only if it is signed with the project's key, it is tried out first, and a version whose service does not stay up is dropped for the one before. Nothing to download, and WhatsApp stays linked. A conversation already open in Claude uses the new version after Claude is restarted.
+
+- Claude Desktop extension: *Automatic updates* in the extension's settings turns this off.
+- Elsewhere: `askmywa auto-update off` (and `on`). Without argument it shows the current setting.
+- Homebrew installs are updated by `brew upgrade` instead. Containers, source builds and [server mode](../README.md#server-mode-send-only-a-private-http-door-and-webhooks) never update themselves.
+
+New versions are kept in `updates/` in the data directory; the installed program stays as it is and starts the newest one. `askmywa version` shows both. How a release is signed: [RELEASING.md](RELEASING.md#automatic-updates).
 
 ## Upgrading from the whatsapp-mcp name
 

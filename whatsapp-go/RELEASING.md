@@ -1,6 +1,6 @@
 # Releasing
 
-A release is a GitHub release with an archive per system and architecture (macOS, Linux, Raspberry Pi, Windows), the Claude Desktop extension (`.mcpb`), the installer (`install.sh`), the Homebrew formula and `checksums.txt`. The macOS binaries are signed with a Developer ID certificate and notarized by Apple, so macOS opens them without a warning. The Windows programs are code-signed with Azure Artifact Signing once it is set up ([below](#windows-code-signing)); until then they ship unsigned and SmartScreen may warn.
+A release is a GitHub release with an archive per system and architecture (macOS, Linux, Raspberry Pi, Windows), the Claude Desktop extension (`.mcpb`), the installer (`install.sh`), the Homebrew formula, `checksums.txt` and `update.json`, the signed file installed copies [update themselves](#automatic-updates) from. The macOS binaries are signed with a Developer ID certificate and notarized by Apple, so macOS opens them without a warning. The Windows programs are code-signed with Azure Artifact Signing once it is set up ([below](#windows-code-signing)); until then they ship unsigned and SmartScreen may warn.
 
 Write the notes in `release-notes/X.Y.Z.md`, then push a tag:
 
@@ -9,7 +9,9 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The `release` workflow (`.github/workflows/release.yml`) runs the tests, builds, signs and notarizes, then publishes the release with those notes (GitHub's generated notes when the file is missing). It refuses to publish binaries that are not notarized.
+The `release` workflow (`.github/workflows/release.yml`) runs the tests, builds, signs and notarizes, then publishes the release with those notes (GitHub's generated notes when the file is missing). It refuses to publish binaries that are not notarized, or a release installed copies could not update to.
+
+**A release reaches every computer with automatic updates within about a day.** Publish a [pre-release](#pre-releases) first and use it for a while, on a Mac and on Windows.
 
 Once the release is published, the `mcp-registry` workflow lists it in the [official MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.Ruwad-io/askmywa`, from `server.json` at the repository root. It fills in the version, the `.mcpb` download URL and its SHA-256 itself, and signs in with GitHub's OIDC token, so it needs no secret. To list a release that is already out, run the workflow by hand with its tag.
 
@@ -17,9 +19,33 @@ Once the release is published, the `mcp-registry` workflow lists it in the [offi
 
 A tag with a suffix, such as `v0.1.0-rc1`, publishes a pre-release to test the whole chain before the real one: the macOS binaries are signed but not notarized, and the release is marked as a pre-release, so `/releases/latest`, the installer and the Homebrew tap ignore it. Test it with `install.sh --version 0.1.0-rc1`, then delete the pre-release and its tag.
 
+A computer running `0.4.0-rc1` updates itself to `0.4.0` once that is out: this is how to try the whole update chain on a real computer.
+
+## Automatic updates
+
+From 0.3.0, the background service of the extension, the installer and the archives looks for `update.json` in the latest release once a day (`internal/update`). It accepts a newer version only when `update.json` is signed with a key the program trusts and the archive matches it. It then tries the new program out, switches to it, and goes back to the version before if the service does not stay up. Homebrew installs, containers, server mode and source builds do not update themselves.
+
+What this asks of a release:
+
+- An older MCP server may talk to a newer service until Claude is restarted, so requests on the socket (`internal/ipc`) must keep working for older versions.
+- A computer may go back one version: changes to `messages.db` must leave it readable by the version before.
+- The name of the program inside the archives, and of the archives themselves, must not change.
+
+### Signing keys
+
+Made once, on your own computer, with Go and a logged-in `gh`:
+
+```bash
+go run ./scripts/release-update keys
+```
+
+It stores the release key in the repository secret `UPDATE_SIGNING_KEY` without showing it, saves a spare key in your home folder, and prints both public keys, which go in `publicKeys` in `internal/update/manifest.go`. Move the spare to a password manager and delete the file.
+
+The public keys are part of every installed program, so neither key can be made again: without them, installed copies can never be updated automatically. If the release key is lost or leaked, put the spare in the secret `UPDATE_SIGNING_KEY`, make a new spare with `go run ./scripts/release-update spare`, and publish a release whose `publicKeys` holds those two only.
+
 ## One-time setup
 
-This needs the Apple Developer account holder, about 15 minutes, and five repository secrets.
+This needs the Apple Developer account holder, about 15 minutes, and six repository secrets: the five below and [the one that signs updates](#signing-keys).
 
 ### 1. Create a Developer ID Application certificate
 
@@ -135,7 +161,8 @@ The Windows programs are built unsigned unless `WINDOWS_BIN_DIR` points to a fol
 3. Joins them into a universal binary, wrapped and signed the same way, for the extension.
 4. Sends the three apps to Apple's notary service, waits for `Accepted`, then staples the ticket to each app so macOS can check it offline.
 5. Builds the Linux and Windows archives (with the signed Windows programs from `WINDOWS_BIN_DIR` when given), packs the macOS tarballs and the `.mcpb`, validated by `@anthropic-ai/mcpb`, and writes `checksums.txt`.
-6. Adds the installer (`install.sh`) and the Homebrew formula (`askmywa.rb`) generated from `checksums.txt`.
+6. Signs `update.json` with `UPDATE_SIGNING_KEY`, when it is set.
+7. Adds the installer (`install.sh`) and the Homebrew formula (`askmywa.rb`) generated from `checksums.txt`.
 
 ## Homebrew
 

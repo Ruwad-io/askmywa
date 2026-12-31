@@ -112,3 +112,24 @@ func TestPlistAssociatesTheApp(t *testing.T) {
 		t.Errorf("AppBundle = %q", got)
 	}
 }
+
+// Restarting the service only helps when it runs this very program.
+func TestStartsProgram(t *testing.T) {
+	paths := config.FromDataDir("/d")
+	for goos, render := range map[string]func(args []string) []byte{
+		"darwin":  func(a []string) []byte { return []byte(Plist(a, "/l", "/Users/x")) },
+		"linux":   func(a []string) []byte { return []byte(SystemdUnit(a)) },
+		"windows": func(a []string) []byte { return utf16File(TaskXML(a, "x")) },
+	} {
+		mine := "/Claude Extensions/a & b/askmywa"
+		definition := render(DaemonArgs(mine, paths, nil))
+		if !startsProgram(goos, definition, mine) {
+			t.Errorf("%s: not recognised", goos)
+		}
+		for _, other := range []string{"/usr/bin/askmywa", "/b/askmywa", mine + "2"} {
+			if startsProgram(goos, definition, other) {
+				t.Errorf("%s: %s taken for the installed program", goos, other)
+			}
+		}
+	}
+}

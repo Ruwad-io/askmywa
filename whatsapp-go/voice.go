@@ -33,6 +33,9 @@ func runVoiceSetup(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := handOver(paths); err != nil {
+		return err
+	}
 	wanted := strings.Split(*languages, ",")
 	missing, err := transcribe.Missing(paths.VoiceDir, wanted)
 	if err != nil {
@@ -76,6 +79,9 @@ func runTranscribe(args []string) error {
 	}
 	paths, err := resolvePaths(*dataDir, *sendRoot)
 	if err != nil {
+		return err
+	}
+	if err := handOver(paths); err != nil {
 		return err
 	}
 	ctx, cancel := signalContext()

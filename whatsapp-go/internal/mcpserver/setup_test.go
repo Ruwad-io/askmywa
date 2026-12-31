@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -107,7 +108,7 @@ func TestFirstRunGuidesTheUser(t *testing.T) {
 func TestConnectWhenAlreadyLinked(t *testing.T) {
 	h := newHarness(t)
 	h.sender.status = func() (ipc.StatusResult, error) {
-		return ipc.StatusResult{Connected: true, LoggedIn: true, JID: "33600000000@s.whatsapp.net", SendRoot: h.paths.SendRoot, Counts: store.Counts{Messages: 3}}, nil
+		return ipc.StatusResult{Version: "0.4.0", Connected: true, LoggedIn: true, JID: "33600000000@s.whatsapp.net", SendRoot: h.paths.SendRoot, Counts: store.Counts{Messages: 3}}, nil
 	}
 	out, _, isErr := h.call(t, "connect_whatsapp", map[string]any{"phone_number": "33600000000"})
 	if isErr || out["state"] != "connected" || out["account"] != "33600000000" {
@@ -118,7 +119,12 @@ func TestConnectWhenAlreadyLinked(t *testing.T) {
 			t.Error("pairing requested on a linked device")
 		}
 	}
+	Updates = func() string { return "automatic" }
+	defer func() { Updates = func() string { return "" } }()
 	out, _, _ = h.call(t, "whatsapp_status", nil)
+	if out["version"] != "0.4.0" || out["updates"] != "automatic" {
+		t.Errorf("status without version or updates: %+v", out)
+	}
 	if out["linked"] != true || out["next_step"] != "Ready." {
 		t.Errorf("status: %+v", out)
 	}
@@ -172,6 +178,7 @@ func TestDisconnectPreviewsThenUnlinks(t *testing.T) {
 	}
 	must(os.MkdirAll(h.paths.MediaDir+"/chat", 0o700))
 	must(os.MkdirAll(h.paths.VoiceDir, 0o700))
+	must(os.MkdirAll(filepath.Join(h.paths.UpdateDir, "0.4.0"), 0o700))
 	must(os.MkdirAll(h.paths.SendRoot, 0o700))
 	for _, f := range []string{h.paths.SessionDB, h.paths.MessagesDB, h.paths.MessagesDB + "-wal", h.paths.MediaDir + "/chat/p.jpg", h.paths.VoiceDir + "/ar.tzf.gz", h.paths.SendRoot + "/mine.pdf"} {
 		must(os.WriteFile(f, []byte("x"), 0o600))
@@ -200,7 +207,7 @@ func TestDisconnectPreviewsThenUnlinks(t *testing.T) {
 	if h.sender.calls[len(h.sender.calls)-1] != "logout" || len(svc.actions) != 1 || svc.actions[0] != "uninstall" {
 		t.Errorf("calls %v actions %v", h.sender.calls, svc.actions)
 	}
-	for _, gone := range []string{h.paths.SessionDB, h.paths.MessagesDB, h.paths.MessagesDB + "-wal", h.paths.MediaDir, h.paths.VoiceDir} {
+	for _, gone := range []string{h.paths.SessionDB, h.paths.MessagesDB, h.paths.MessagesDB + "-wal", h.paths.MediaDir, h.paths.VoiceDir, h.paths.UpdateDir} {
 		if _, err := os.Stat(gone); err == nil {
 			t.Errorf("%s still exists", gone)
 		}

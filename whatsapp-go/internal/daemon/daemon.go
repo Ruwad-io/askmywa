@@ -51,6 +51,12 @@ type Options struct {
 	HTTP *httpdoor.Config
 	// Webhook, when set, posts each live message to another app (package webhook).
 	Webhook *webhook.Config
+	// Version is reported by the status request.
+	Version string
+	// Update, when set, runs beside the daemon once it is ready. Run stops
+	// and returns its error, if any. pause succeeds when nothing is in
+	// progress; new requests are then refused until resume, or the stop.
+	Update func(ctx context.Context, pause func() (resume func(), ok bool)) error
 }
 
 // Daemon is the running service.
@@ -75,6 +81,79 @@ type Daemon struct {
 	voice      voiceEngine
 	voiceMu    sync.Mutex // one voice note at a time
 	voiceQueue chan ipc.DownloadParams
+
+	workMu  sync.Mutex
+	working int  // requests and background work in progress
+	paused  bool // about to restart: no new request
+}
+
+var errPaused = errors.New("askmywa is switching to a new version: nothing was done, try again in a few seconds")
+
+// work marks the start of something a restart would cut short; the
+// returned function marks its end.
+func (d *Daemon) work() (done func()) {
+	d.workMu.Lock()
+	defer d.workMu.Unlock()
+	return d.addWork()
+}
+
+// admit is work for a request: it is refused once the daemon is paused,
+// rather than started and cut short.
+func (d *Daemon) admit() (done func(), err error) {
+	d.workMu.Lock()
+	defer d.workMu.Unlock()
+	if d.paused {
+		return nil, errPaused
+	}
+	return d.addWork(), nil
+}
+
+func (d *Daemon) addWork() (done func()) {
+	d.working++
+	return func() {
+		d.workMu.Lock()
+		d.working--
+		d.workMu.Unlock()
+	}
+}
+
+// pause refuses new requests, unless something is in progress.
+func (d *Daemon) pause() (resume func(), ok bool) {
+	d.workMu.Lock()
+	defer d.workMu.Unlock()
+	if d.busy() {
+		return nil, false
+	}
+	d.paused = true
+	return func() {
+		d.workMu.Lock()
+		d.paused = false
+		d.workMu.Unlock()
+	}, true
+}
+
+// busy reports work in progress. The caller holds workMu.
+func (d *Daemon) busy() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.pair.active || d.working > 0 || len(d.voiceQueue) > 0
+}
+
+// settle waits, once paused, for what WhatsApp delivered in the meantime
+// and for the last replies to leave.
+func (d *Daemon) settle(ctx context.Context) {
+	busy := func() bool {
+		d.workMu.Lock()
+		defer d.workMu.Unlock()
+		return d.busy()
+	}
+	for deadline := time.Now().Add(2 * time.Minute); ctx.Err() == nil; {
+		quiet := !busy()
+		time.Sleep(300 * time.Millisecond)
+		if quiet && !busy() || time.Now().After(deadline) {
+			return
+		}
+	}
 }
 
 // Prepare opens the stores, copies the legacy session if needed, syncs the
@@ -165,6 +244,8 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.HTTP != nil && opts.SendOnly && opts.PairMode == PairWait {
 		opts.AccountID = "primary"
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	d, err := Prepare(ctx, opts)
 	if err != nil {
 		return err
@@ -174,7 +255,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	d.startVoice(ctx)
 	d.startEvents(ctx)
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 3)
 	go func() { errCh <- ipc.Serve(ctx, p.Socket, d, d.log) }()
 	if opts.HTTP != nil {
 		cfg := *opts.HTTP
@@ -203,11 +284,20 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	d.log.Info("daemon ready", "data_dir", p.DataDir, "send_root", p.SendRoot)
+	if opts.Update != nil {
+		go func() {
+			if err := opts.Update(ctx, d.pause); err != nil {
+				d.settle(ctx)
+				errCh <- err
+			}
+		}()
+	}
 	select {
 	case <-ctx.Done():
 		d.log.Info("shutting down")
 		return nil
 	case err := <-errCh:
+		cancel() // the caller may start another daemon on the same socket
 		return err
 	}
 }

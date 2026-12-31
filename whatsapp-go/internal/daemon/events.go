@@ -341,6 +341,7 @@ func (d *Daemon) groupName(ctx context.Context, jid types.JID) string {
 }
 
 func (d *Daemon) handleHistorySync(ctx context.Context, evt *events.HistorySync) {
+	defer d.work()()
 	convs := evt.Data.GetConversations()
 	d.log.Info("history sync", "type", evt.Data.GetSyncType().String(), "conversations", len(convs), "progress", evt.Data.GetProgress())
 	stored := 0

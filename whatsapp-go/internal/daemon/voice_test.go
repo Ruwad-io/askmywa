@@ -147,3 +147,75 @@ func TestOnlyLiveVoiceNotesAreQueued(t *testing.T) {
 		t.Errorf("queued %q, want A B", got)
 	}
 }
+
+// An update restarts the daemon: it must wait for work in progress, and
+// nothing may start once it is about to restart.
+func TestPauseWaitsForWork(t *testing.T) {
+	d, v := voiceDaemon(t, slog.New(slog.DiscardHandler))
+	canPause := func() bool {
+		resume, ok := d.pause()
+		if ok {
+			resume()
+		}
+		return ok
+	}
+	if !canPause() {
+		t.Fatal("an idle daemon cannot be paused")
+	}
+	p := putVoice(t, d, "V1", "audio")
+	d.queueVoice(p)
+	if canPause() {
+		t.Error("paused with a voice note waiting")
+	}
+	<-d.voiceQueue
+	pausedInside := true
+	d.voice = watchVoice{v, func() { pausedInside = canPause() }}
+	transcribe := func() error {
+		_, err := d.Handle(context.Background(), ipc.MethodTranscribe, []byte(`{"message_id":"V1","chat_jid":"`+voiceChat+`"}`))
+		return err
+	}
+	if err := transcribe(); err != nil {
+		t.Fatal(err)
+	}
+	if pausedInside {
+		t.Error("paused during a request")
+	}
+	resume, ok := d.pause()
+	if !ok {
+		t.Fatal("cannot be paused after the request")
+	}
+	if err := transcribe(); !errors.Is(err, errPaused) {
+		t.Errorf("a request started while paused: %v", err)
+	}
+	if _, err := d.Handle(context.Background(), ipc.MethodStatus, nil); err != nil {
+		t.Errorf("status while paused: %v", err)
+	}
+	done := d.work() // a history sync WhatsApp sent meanwhile
+	settled := make(chan struct{})
+	go func() { d.settle(context.Background()); close(settled) }()
+	select {
+	case <-settled:
+		t.Error("restarted during a history sync")
+	case <-time.After(700 * time.Millisecond):
+	}
+	done()
+	<-settled
+	resume()
+	if err := transcribe(); err != nil {
+		t.Errorf("after resuming: %v", err)
+	}
+	d.pair.active = true
+	if canPause() {
+		t.Error("paused with a pairing code waiting")
+	}
+}
+
+type watchVoice struct {
+	*fakeVoice
+	watch func()
+}
+
+func (w watchVoice) Transcribe(ctx context.Context, ogg []byte) (transcribe.Result, error) {
+	w.watch()
+	return w.fakeVoice.Transcribe(ctx, ogg)
+}

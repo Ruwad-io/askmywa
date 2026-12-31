@@ -4,6 +4,7 @@
 #   askmywa-<version>-linux-{amd64,arm64,armv7}.tar.gz  Linux and Raspberry Pi
 #   askmywa-<version>-windows-{amd64,arm64}.zip
 #   askmywa-<version>.mcpb   Claude Desktop extension: macOS universal askmywa.app + Windows x64
+#   update.json              signed list of the archives, for automatic updates
 #   askmywa.mcpb             the same, under a stable name for direct download links
 #   checksums.txt
 #   install.sh        one-line installer for Linux and macOS
@@ -171,6 +172,15 @@ cp "$dist/askmywa-${version}.mcpb" "$dist/askmywa.mcpb"
 
 rm -rf "${dist:?}/bin" "${dist:?}/mcpb"
 (cd "$dist" && shasum -a 256 ./*.tar.gz ./*.zip ./*.mcpb > checksums.txt)
+# What installed copies update themselves from (internal/update).
+if [[ -n "${UPDATE_SIGNING_KEY:-}" ]]; then
+  go run ./scripts/release-update sign "$version" "$dist"
+elif [[ "${REQUIRE_NOTARIZATION:-0}" == 1 ]]; then
+  echo "error: UPDATE_SIGNING_KEY is not set: nobody would get this release automatically (see RELEASING.md)" >&2
+  exit 1
+else
+  echo "warning: UPDATE_SIGNING_KEY is not set: no update.json, installed copies will not update to this build" >&2
+fi
 # The one-line installer and the Homebrew formula (copied by Ruwad-io/homebrew-tap).
 cp scripts/install.sh "$dist/install.sh"
 bash scripts/homebrew-formula.sh "$version" "$dist/checksums.txt" > "$dist/askmywa.rb"

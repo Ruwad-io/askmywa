@@ -31,6 +31,7 @@ import (
 	"askmywa/internal/mcpserver"
 	"askmywa/internal/service"
 	"askmywa/internal/store"
+	"askmywa/internal/update"
 	"askmywa/internal/webhook"
 )
 
@@ -60,6 +61,8 @@ Usage:
       Download the speech models once (about 30 MB per language), so that voice notes are turned into text on this computer.
   askmywa transcribe [--data-dir DIR] FILE.ogg... | --chat NAME [--chat NAME]... [--last 3]
       Print what is said in voice note files, or in the last voice notes of a chat, to try the models. Stores nothing.
+  askmywa auto-update [on|off]
+      Show or change whether askmywa updates itself (on by default for released versions).
   askmywa version
 
 Environment: ASKMYWA_DATA_DIR, ASKMYWA_SEND_ROOT (WHATSAPP_MCP_* is still read).
@@ -90,8 +93,10 @@ func main() {
 		err = runVoiceSetup(os.Args[2:])
 	case "transcribe":
 		err = runTranscribe(os.Args[2:])
+	case "auto-update":
+		err = runAutoUpdate(os.Args[2:])
 	case "version", "--version", "-v":
-		fmt.Println("askmywa", version)
+		printVersion()
 	case "help", "--help", "-h":
 		fmt.Print(usage)
 	default:
@@ -171,6 +176,15 @@ func runDaemon(args []string) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level}))
+	if *background {
+		detachConsole()
+	}
+	updater := update.New(paths, version)
+	updater.Log = log
+	// A daemon run by hand is not the one that tries a new version out.
+	if err := updater.HandOver(*background); err != nil {
+		return err
+	}
 	log.Info("askmywa daemon starting", "version", version)
 	ctx, cancel := signalContext()
 	defer cancel()
@@ -181,11 +195,8 @@ func runDaemon(args []string) error {
 		}
 	}
 	mode := *pairMode
-	if *background {
-		detachConsole()
-		if mode == "auto" {
-			mode = daemon.PairWait
-		}
+	if *background && mode == "auto" {
+		mode = daemon.PairWait
 	}
 	switch mode {
 	case "auto":
@@ -217,8 +228,29 @@ func runDaemon(args []string) error {
 			return err
 		}
 	}
-	return daemon.Run(ctx, daemon.Options{Paths: paths, LegacyStore: legacyDir, Log: log, QROut: os.Stdout, PairMode: mode,
-		SendOnly: *sendOnly, HTTP: door, Webhook: hook})
+	opts := daemon.Options{Paths: paths, LegacyStore: legacyDir, Log: log, QROut: os.Stdout, PairMode: mode,
+		SendOnly: *sendOnly, HTTP: door, Webhook: hook, Version: version}
+	if *background && door == nil && hook == nil {
+		// Only the installed service updates itself: a daemon run by hand or
+		// by a container stays as it is. So does a server: a restart forgets
+		// which sends were already made and which webhooks are waiting.
+		opts.Update = updater.Run
+	}
+	for {
+		err := daemon.Run(ctx, opts)
+		if err != nil && offline(err) {
+			updater.NotItsFault()
+		}
+		if !errors.Is(err, update.ErrRestart) {
+			return err
+		}
+		if err := updater.Restart(); err != nil {
+			return err
+		}
+		if err := updater.HandOver(true); err != nil {
+			return err
+		}
+	}
 }
 
 // envInt reads a positive integer from the environment, or the default.
@@ -275,6 +307,14 @@ func runServe(args []string) error {
 	}
 	// stdout is the MCP transport: everything else goes to stderr.
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	updater := update.New(paths, version)
+	updater.Log = log
+	if err := applyUpdateSetting(updater, os.Getenv("ASKMYWA_AUTO_UPDATE")); err != nil {
+		log.Warn("could not save the automatic update setting", "error", err)
+	}
+	if err := updater.HandOver(false); err != nil {
+		return err
+	}
 	ctx, cancel := signalContext()
 	defer cancel()
 	// The send folder is where the user drops files to send; make sure it exists.
@@ -288,18 +328,17 @@ func runServe(args []string) error {
 		}
 		defer st.Close()
 	}
+	client := ipc.NewClient(paths.Socket)
 	var svc mcpserver.ServiceManager
 	if service.Supported() {
-		if exe, err := os.Executable(); err == nil {
-			if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-				exe = resolved
-			}
-			svc = service.Manager{Binary: exe}
-		}
+		manager := service.Manager{Binary: config.Program()}
+		svc = manager
+		go restartOlder(ctx, manager, client, paths, log)
 	}
 	mcpserver.Version = version
+	mcpserver.Updates = updater.Describe
 	mcpserver.Icons = serverIcons()
-	srv := mcpserver.New(st, ipc.NewClient(paths.Socket), svc, paths, log)
+	srv := mcpserver.New(st, client, svc, paths, log)
 	if err := srv.Run(ctx, &mcp.StdioTransport{}); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
@@ -322,10 +361,7 @@ func runInstall(args []string) error {
 	if err != nil {
 		return err
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
+	exe := config.Program()
 	var extra []string
 	if *legacy != "" {
 		abs, err := filepath.Abs(*legacy)
@@ -397,6 +433,9 @@ func runStatus(args []string) error {
 	}
 	paths, err := resolvePaths(*dataDir, *sendRoot)
 	if err != nil {
+		return err
+	}
+	if err := handOver(paths); err != nil {
 		return err
 	}
 	fmt.Printf("%s: %s\n", service.Name(), service.Status())
