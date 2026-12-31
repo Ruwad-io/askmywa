@@ -12,9 +12,9 @@ import (
 
 // publicKeys are the Ed25519 keys a release may be signed with, in base64,
 // separated by commas: the one the release workflow uses, then a spare kept
-// offline in case the first is lost or leaked. While it is empty, askmywa
+// offline in case the first is lost or leaked. A build where it is empty
 // never updates itself. See RELEASING.md.
-var publicKeys = ""
+var publicKeys = "M2bYK0EXb5vtVPlt9s51WtfAv2ISsevM8n9Xvs+4p3A=,sNViybgxW2u6J4muJE8opqYvhGKFnvpNbV9rmYEJI6M="
 
 // manifestURL always serves the manifest of the newest release.
 var manifestURL = "https://github.com/Ruwad-io/askmywa/releases/latest/download/" + ManifestName

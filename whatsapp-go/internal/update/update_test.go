@@ -39,6 +39,17 @@ func TestNewer(t *testing.T) {
 	}
 }
 
+// A typo here would cut installed copies off from every later release.
+func TestPublicKeysAreValid(t *testing.T) {
+	keys, err := trusted()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 2 || keys[0].Equal(keys[1]) {
+		t.Errorf("want the release key and a different spare, got %d keys", len(keys))
+	}
+}
+
 // trust makes a signing key this test's programs trust.
 func trust(t *testing.T) ed25519.PrivateKey {
 	t.Helper()
