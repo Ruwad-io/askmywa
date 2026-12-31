@@ -213,6 +213,27 @@ func TestMediaTypeFilter(t *testing.T) {
 	}
 }
 
+func TestTranscriptsAreMarkedEverywhere(t *testing.T) {
+	s, ctx := fixture(t)
+	const jid = "33600000001@s.whatsapp.net"
+	if _, err := s.PutMessage(ctx, NewMessage{ID: "V1", ChatJID: jid, SenderPhone: "33600000001", Timestamp: time.Now(), Media: &MediaInfo{MediaType: "audio", Filename: "v.ogg"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"", "à demain"} {
+		if err := s.SetVoiceText(ctx, "V1", jid, text); err != nil {
+			t.Fatal(err)
+		}
+		hits, _, err := s.ListMessages(ctx, MessageQuery{ChatJID: jid, Limit: 1})
+		if err != nil || len(hits) != 1 || hits[0].ID != "V1" || hits[0].Transcribed != (text != "") {
+			t.Errorf("%q in the message list: %+v, %v", text, hits, err)
+		}
+		chat, _, err := s.GetChat(ctx, jid, true)
+		if err != nil || chat.LastMessage == nil || chat.LastMessage.ID != "V1" || chat.LastMessage.Transcribed != (text != "") {
+			t.Errorf("%q as the last message of a chat: %+v, %v", text, chat.LastMessage, err)
+		}
+	}
+}
+
 func TestSenderNamesAreStoredAndRefreshed(t *testing.T) {
 	s, ctx := fixture(t)
 	got, _, _ := s.ListMessages(ctx, MessageQuery{ChatJID: "120363@g.us"})

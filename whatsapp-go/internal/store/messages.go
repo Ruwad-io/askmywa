@@ -193,6 +193,10 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
+// isTranscript reports whether the content was heard, not written: WhatsApp
+// gives audio no caption.
+func (m Message) isTranscript() bool { return m.MediaType == "audio" && m.Content != "" }
+
 func scanMessage(sc scanner) (Message, int64, error) {
 	var msg Message
 	var seq int64
@@ -211,7 +215,7 @@ func scanMessage(sc scanner) (Message, int64, error) {
 	msg.SenderPhone, msg.SenderLID = phone.String, lid.String
 	msg.IsFromMe = fromMe != 0
 	msg.MediaType, msg.Filename = mediaType.String, filename.String
-	msg.Transcribed = msg.MediaType == "audio" && msg.Content != ""
+	msg.Transcribed = msg.isTranscript()
 	switch {
 	case msg.IsFromMe:
 		msg.SenderName = "Me"
