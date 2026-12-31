@@ -56,6 +56,8 @@ Parlez à Claude normalement. Quelques exemples :
 
 La recherche ignore les majuscules et les accents : « ecole » trouve « école ».
 
+**Pour lire les messages vocaux**, demandez à Claude : « Lis le dernier vocal de maman ». La première fois, il vous donne une ligne à lancer dans un terminal, qui télécharge les modèles de reconnaissance vocale (environ 100 Mo). Ensuite, les nouveaux vocaux sont transformés en texte sur votre ordinateur, et la recherche les trouve aussi. C'est une première version : les noms, les chiffres, les dialectes et les phrases qui mélangent deux langues peuvent être mal lus.
+
 **Pour envoyer un fichier**, posez-le d'abord dans le dossier **Documents > WhatsApp MCP** (il est créé automatiquement). Claude ne peut envoyer que les fichiers de ce dossier : c'est voulu, pour qu'il ne puisse pas fouiller le reste de votre ordinateur. Vous pouvez choisir un autre dossier dans les réglages de l'extension.
 
 ## Vos données

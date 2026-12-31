@@ -147,3 +147,16 @@ func TestDamagedModels(t *testing.T) {
 		t.Error("a cancelled transcription went on")
 	}
 }
+
+// The Claude Desktop extension lives in a folder with spaces in its name.
+func TestQuoted(t *testing.T) {
+	for _, c := range []struct{ goos, path, want string }{
+		{"linux", "/usr/bin/askmywa", "/usr/bin/askmywa"},
+		{"darwin", "/Library/Application Support/askmywa", `"/Library/Application Support/askmywa"`},
+		{"windows", `C:\Claude Extensions\askmywa.exe`, `& "C:\Claude Extensions\askmywa.exe"`},
+	} {
+		if got := quoted(c.goos, c.path); got != c.want {
+			t.Errorf("quoted(%q, %q) = %s, want %s", c.goos, c.path, got, c.want)
+		}
+	}
+}

@@ -197,7 +197,9 @@ List tools return `has_more` and `next_cursor`; pass the cursor back as `cursor`
 English; `--languages` picks others among 75). From then on, each new voice note is
 turned into text on this computer as it arrives, and `list_messages` finds it by its
 words, marked `transcribed`. View-once voice notes are only read on request. Without
-`voice-setup`, nothing changes.
+`voice-setup`, nothing changes. The Claude Desktop extension has no `askmywa` command:
+ask Claude to read a voice note, and it gives you the exact line to run once in a
+terminal.
 
 Name only the languages you really hear: fewer candidates, fewer mistakes. Running
 `voice-setup --languages` again replaces the list.

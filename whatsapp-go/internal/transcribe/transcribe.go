@@ -42,8 +42,30 @@ var tinyasrWasm []byte
 // MaxLength is the longest voice note transcribed.
 const MaxLength = time.Hour
 
-// ErrNotInstalled is returned while no speech model is there.
-var ErrNotInstalled = errors.New("voice note transcription is not set up on this computer: run `askmywa voice-setup` once (it downloads the speech models)")
+// ErrNotInstalled is returned while no speech model is there. It gives the
+// full path of the program: with the Claude Desktop extension, there is no
+// askmywa command.
+var ErrNotInstalled = fmt.Errorf("voice note transcription is not set up on this computer: run `%s voice-setup` once in a terminal (it downloads the speech models, about 100 MB)", program())
+
+func program() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "askmywa"
+	}
+	return quoted(runtime.GOOS, exe)
+}
+
+// quoted writes a program path as a terminal takes it. PowerShell, the
+// default terminal on Windows, runs a quoted path only after "&".
+func quoted(goos, path string) string {
+	switch {
+	case !strings.Contains(path, " "):
+		return path
+	case goos == "windows":
+		return `& "` + path + `"`
+	}
+	return `"` + path + `"`
+}
 
 // Result is what was heard.
 type Result struct {
