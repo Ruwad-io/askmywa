@@ -252,8 +252,24 @@ func TestUpdateEndToEnd(t *testing.T) {
 		t.Errorf("a daemon run by hand counted as a start: %+v", st)
 	}
 
+	// Nor does a server update itself.
+	server := config.FromDataDir(filepath.Join(dir, "s"))
+	atServer := exec.Command(installed, "daemon", "--background", "--data-dir", server.DataDir, "--http-addr", "127.0.0.1:0")
+	atServer.Env = append(os.Environ(), "ASKMYWA_HTTP_TOKEN="+strings.Repeat("t", 64))
+	if err := atServer.Start(); err != nil {
+		t.Fatal(err)
+	}
+
 	rel.publish(t, "1.2.0", forged, stranger)
 	time.Sleep(3 * time.Second) // ten checks at this pace
+	if st, err := ipc.NewClient(server.Socket).Status(ctx); err != nil || st.Version != "1.0.0" {
+		t.Errorf("the server runs %q (%v)", st.Version, err)
+	}
+	if st := update.New(server, "1.0.0").State(); !st.NextCheck.IsZero() {
+		t.Errorf("the server looked for an update: %+v", st)
+	}
+	_ = atServer.Process.Kill()
+	_ = atServer.Wait()
 	if v, st := serviceVersion(), state.State(); v != "1.1.0" || st.Active != "1.1.0" {
 		t.Errorf("a release signed with another key: service %q, state %+v", v, st)
 	}

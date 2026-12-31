@@ -230,9 +230,10 @@ func runDaemon(args []string) error {
 	}
 	opts := daemon.Options{Paths: paths, LegacyStore: legacyDir, Log: log, QROut: os.Stdout, PairMode: mode,
 		SendOnly: *sendOnly, HTTP: door, Webhook: hook, Version: version}
-	if *background {
+	if *background && door == nil && hook == nil {
 		// Only the installed service updates itself: a daemon run by hand or
-		// by a container stays as it is.
+		// by a container stays as it is. So does a server: a restart forgets
+		// which sends were already made and which webhooks are waiting.
 		opts.Update = updater.Run
 	}
 	for {

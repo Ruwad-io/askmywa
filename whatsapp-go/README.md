@@ -123,7 +123,7 @@ From version 0.3.0, askmywa keeps itself up to date: once a day the background s
 
 - Claude Desktop extension: *Automatic updates* in the extension's settings turns this off.
 - Elsewhere: `askmywa auto-update off` (and `on`). Without argument it shows the current setting.
-- Homebrew installs are updated by `brew upgrade` instead. Containers and source builds never update themselves.
+- Homebrew installs are updated by `brew upgrade` instead. Containers, source builds and [server mode](../README.md#server-mode-send-only-a-private-http-door-and-webhooks) never update themselves.
 
 New versions are kept in `updates/` in the data directory; the installed program stays as it is and starts the newest one. `askmywa version` shows both. How a release is signed: [RELEASING.md](RELEASING.md#automatic-updates).
 

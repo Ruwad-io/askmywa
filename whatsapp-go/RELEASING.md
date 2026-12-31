@@ -23,7 +23,7 @@ A computer running `0.4.0-rc1` updates itself to `0.4.0` once that is out: this 
 
 ## Automatic updates
 
-From 0.3.0, the background service of the extension, the installer and the archives looks for `update.json` in the latest release once a day (`internal/update`). It accepts a newer version only when `update.json` is signed with a key the program trusts and the archive matches it. It then tries the new program out, switches to it, and goes back to the version before if the service does not stay up. Homebrew installs, containers and source builds do not update themselves.
+From 0.3.0, the background service of the extension, the installer and the archives looks for `update.json` in the latest release once a day (`internal/update`). It accepts a newer version only when `update.json` is signed with a key the program trusts and the archive matches it. It then tries the new program out, switches to it, and goes back to the version before if the service does not stay up. Homebrew installs, containers, server mode and source builds do not update themselves.
 
 What this asks of a release:
 
