@@ -107,7 +107,7 @@ for arch in arm64 amd64; do
   ditto "$dist/app-$arch/askmywa.app" "$dist/$pkg/askmywa.app"
   # The command line keeps working from the archive: askmywa -> the app's binary.
   ln -s askmywa.app/Contents/MacOS/askmywa "$dist/$pkg/askmywa"
-  cp README.md ../LICENSE "$dist/$pkg/"
+  cp README.md ../LICENSE internal/transcribe/LICENSE-tinyasr "$dist/$pkg/"
   tar -C "$dist" -czf "$dist/$pkg.tar.gz" "$pkg"
   rm -rf "${dist:?}/$pkg" "${dist:?}/app-$arch"
 done
@@ -140,7 +140,7 @@ for target in linux/amd64 linux/arm64 linux/arm windows/amd64 windows/arm64; do
   else
     CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOARM=7 go build -trimpath -ldflags "$ldflags" -o "$dist/$pkg/askmywa" .
   fi
-  cp README.md ../LICENSE "$dist/$pkg/"
+  cp README.md ../LICENSE internal/transcribe/LICENSE-tinyasr "$dist/$pkg/"
   if [[ $os == windows ]]; then
     # The extension runs the x64 build on every Windows PC (ARM PCs emulate it).
     [[ $arch == amd64 ]] && cp "$dist/$pkg/askmywa.exe" "$dist/mcpb/server/"
@@ -162,7 +162,7 @@ m["version"] = version if len(parts) == 3 and all(p.isdigit() for p in parts) el
 json.dump(m, open(dst, "w"), indent=2, ensure_ascii=False)
 PY
 cp extension/icon.png "$dist/mcpb/"
-cp ../LICENSE "$dist/mcpb/"
+cp ../LICENSE internal/transcribe/LICENSE-tinyasr "$dist/mcpb/"
 npx -y "$mcpb_cli" validate "$dist/mcpb/manifest.json"
 npx -y "$mcpb_cli" pack "$dist/mcpb" "$dist/askmywa-${version}.mcpb"
 # The same file without the version, so /releases/latest/download/askmywa.mcpb
