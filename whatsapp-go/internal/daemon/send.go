@@ -60,6 +60,12 @@ func (d *Daemon) Handle(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return d.download(ctx, p)
+	case ipc.MethodTranscribe:
+		var p ipc.DownloadParams
+		if err := decode(params, &p); err != nil {
+			return nil, err
+		}
+		return d.transcribe(ctx, p)
 	}
 	return nil, fmt.Errorf("unknown method %q", method)
 }
@@ -328,11 +334,24 @@ func (d *Daemon) download(ctx context.Context, p ipc.DownloadParams) (ipc.Downlo
 	if st, err := os.Stat(target); err == nil && st.Size() > 0 {
 		return ipc.DownloadResult{Path: target, MediaType: info.MediaType, Filename: filename, Size: st.Size(), Cached: true}, nil
 	}
+	data, err := d.fetchMedia(ctx, p.MessageID, info)
+	if err != nil {
+		return ipc.DownloadResult{}, err
+	}
+	if err := os.WriteFile(target, data, 0o600); err != nil {
+		return ipc.DownloadResult{}, fmt.Errorf("write %s: %w", target, err)
+	}
+	d.log.Info("media downloaded", "path", target, "bytes", len(data))
+	return ipc.DownloadResult{Path: target, MediaType: info.MediaType, Filename: filename, Size: int64(len(data))}, nil
+}
+
+// fetchMedia downloads and decrypts the media of a message, in memory.
+func (d *Daemon) fetchMedia(ctx context.Context, messageID string, info store.MediaInfo) ([]byte, error) {
 	if info.DirectPath == "" && info.URL != "" {
 		info.DirectPath = directPathFromURL(info.URL)
 	}
 	if info.DirectPath == "" || len(info.MediaKey) == 0 || len(info.FileEncSHA256) == 0 {
-		return ipc.DownloadResult{}, fmt.Errorf("message %s has incomplete media information; it cannot be downloaded", p.MessageID)
+		return nil, fmt.Errorf("message %s has incomplete media information; it cannot be downloaded", messageID)
 	}
 	var waType whatsmeow.MediaType
 	switch info.MediaType {
@@ -345,22 +364,18 @@ func (d *Daemon) download(ctx context.Context, p ipc.DownloadParams) (ipc.Downlo
 	case "document":
 		waType = whatsmeow.MediaDocument
 	default:
-		return ipc.DownloadResult{}, fmt.Errorf("unsupported media type %q", info.MediaType)
+		return nil, fmt.Errorf("unsupported media type %q", info.MediaType)
 	}
 	if err := d.requireConnected(); err != nil {
-		return ipc.DownloadResult{}, err
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	data, err := d.cli.Download(ctx, &downloadable{info: info, waType: waType})
 	if err != nil {
-		return ipc.DownloadResult{}, fmt.Errorf("download media of message %s: %w (media older than a few weeks may have expired on WhatsApp's servers)", p.MessageID, err)
+		return nil, fmt.Errorf("download media of message %s: %w (media older than a few weeks may have expired on WhatsApp's servers)", messageID, err)
 	}
-	if err := os.WriteFile(target, data, 0o600); err != nil {
-		return ipc.DownloadResult{}, fmt.Errorf("write %s: %w", target, err)
-	}
-	d.log.Info("media downloaded", "path", target, "bytes", len(data))
-	return ipc.DownloadResult{Path: target, MediaType: info.MediaType, Filename: filename, Size: int64(len(data))}, nil
+	return data, nil
 }
 
 // directPathFromURL keeps the query string: whatsmeow appends "&hash=" to it.

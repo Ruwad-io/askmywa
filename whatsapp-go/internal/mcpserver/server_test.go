@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -23,6 +24,10 @@ type fakeSender struct {
 	calls  []string
 	status func() (ipc.StatusResult, error)
 	pair   func(ipc.PairParams) (ipc.PairResult, error)
+
+	transcribed []string
+	speech      string
+	speechErr   error
 }
 
 func (f *fakeSender) SendMessage(_ context.Context, p ipc.SendMessageParams) (ipc.SendResult, error) {
@@ -36,6 +41,10 @@ func (f *fakeSender) SendFile(_ context.Context, p ipc.SendFileParams) (ipc.Send
 func (f *fakeSender) SendAudio(_ context.Context, p ipc.SendAudioParams) (ipc.SendResult, error) {
 	f.calls = append(f.calls, "send_audio:"+p.To)
 	return ipc.SendResult{MessageID: "SENT3", To: p.To}, nil
+}
+func (f *fakeSender) Transcribe(_ context.Context, p ipc.DownloadParams) (ipc.TranscribeResult, error) {
+	f.transcribed = append(f.transcribed, p.MessageID)
+	return ipc.TranscribeResult{Text: f.speech}, f.speechErr
 }
 func (f *fakeSender) DownloadMedia(_ context.Context, p ipc.DownloadParams) (ipc.DownloadResult, error) {
 	f.calls = append(f.calls, "download:"+p.MessageID)
@@ -87,6 +96,7 @@ func seed(t *testing.T) (*store.Store, config.Paths) {
 type harness struct {
 	session *mcp.ClientSession
 	sender  *fakeSender
+	store   *store.Store
 	paths   config.Paths
 }
 
@@ -106,7 +116,7 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	return &harness{session: session, sender: sender, paths: paths}
+	return &harness{session: session, sender: sender, store: st, paths: paths}
 }
 
 func (h *harness) call(t *testing.T, name string, args map[string]any) (map[string]any, string, bool) {
@@ -136,7 +146,7 @@ func TestToolsAreAnnotated(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{"search_contacts": true, "list_messages": true, "list_chats": true, "get_chat": true, "get_direct_chat_by_contact": true,
-		"get_contact_chats": true, "get_last_interaction": true, "get_message_context": true, "send_message": false, "send_file": false, "send_audio_message": false, "download_media": false,
+		"get_contact_chats": true, "get_last_interaction": true, "get_message_context": true, "send_message": false, "send_file": false, "send_audio_message": false, "download_media": false, "transcribe_voice_note": false,
 		"whatsapp_status": true, "connect_whatsapp": false, "disconnect_whatsapp": false}
 	if len(tools.Tools) != len(want) {
 		t.Errorf("got %d tools", len(tools.Tools))
@@ -283,5 +293,40 @@ func TestDownloadMedia(t *testing.T) {
 	out, _, isErr := h.call(t, "download_media", map[string]any{"message_id": "M3", "chat_jid": "120363@g.us"})
 	if isErr || out["path"] != "/tmp/x" {
 		t.Errorf("download: %+v", out)
+	}
+}
+
+func TestTranscribeVoiceNote(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if _, err := h.store.PutMessage(ctx, store.NewMessage{ID: "V1", ChatJID: "120363@g.us", SenderLID: "100000000000001", SenderName: "Hani Comptable",
+		Timestamp: time.Now(), Media: &store.MediaInfo{MediaType: "audio", Filename: "a.ogg"}}); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"message_id": "V1", "chat_jid": "120363@g.us"}
+
+	_, text, isErr := h.call(t, "transcribe_voice_note", map[string]any{"message_id": "M3", "chat_jid": "120363@g.us"})
+	if !isErr || !strings.Contains(text, "not a voice note") || len(h.sender.transcribed) != 0 {
+		t.Errorf("a photo is not a voice note: %q", text)
+	}
+	h.sender.speechErr = errors.New("run `askmywa voice-setup` once")
+	if _, text, isErr = h.call(t, "transcribe_voice_note", args); !isErr || !strings.Contains(text, "voice-setup") {
+		t.Errorf("not installed: %q", text)
+	}
+	h.sender.speechErr = nil
+	if out, _, isErr := h.call(t, "transcribe_voice_note", args); isErr || out["text"] != "" || out["note"] == nil {
+		t.Errorf("no speech: %+v", out)
+	}
+	h.sender.speech = "On signe jeudi"
+	if out, _, isErr := h.call(t, "transcribe_voice_note", args); isErr || out["text"] != "On signe jeudi" {
+		t.Errorf("transcript: %+v", out)
+	}
+	// Once stored, the text comes from the archive, without the daemon.
+	if err := h.store.SetVoiceText(ctx, "V1", "120363@g.us", "On signe jeudi"); err != nil {
+		t.Fatal(err)
+	}
+	n := len(h.sender.transcribed)
+	if out, _, isErr := h.call(t, "transcribe_voice_note", args); isErr || out["text"] != "On signe jeudi" || len(h.sender.transcribed) != n {
+		t.Errorf("stored transcript: %+v", out)
 	}
 }

@@ -50,6 +50,8 @@ If WhatsApp is not set up yet, or a tool says it is not connected, call whatsapp
 and follow its next_step; connect_whatsapp links this computer with a code the user
 types on their phone.
 Reads (list_chats, list_messages, search_contacts, ...) are instant and local.
+A voice note is a message with media_type "audio": its content is its transcript, or
+empty when it was not transcribed yet; transcribe_voice_note then reads it.
 Every send tool (send_message, send_file, send_audio_message) only returns a preview
 unless confirm=true: show the preview to the user, and call again with confirm=true
 only once they approved that exact recipient and content. Never set confirm=true on
@@ -116,6 +118,9 @@ func (s *Server) register(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "download_media", Title: "Download media", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, IdempotentHint: true, DestructiveHint: new(bool), OpenWorldHint: ptr(true)},
 		Description: "Download the media (image, video, audio, document, sticker) attached to a message and return its local path. Use the id and chat_jid of a list_messages result whose media_type is set."},
 		withStore(s, s.downloadMedia))
+	mcp.AddTool(srv, &mcp.Tool{Name: "transcribe_voice_note", Title: "Read a voice note", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, IdempotentHint: true, DestructiveHint: new(bool), OpenWorldHint: ptr(true)},
+		Description: "Return what is said in a WhatsApp voice note. The speech model runs on the user's computer: the audio is not sent anywhere. Use the id and chat_jid of a list_messages result whose media_type is audio and whose content is empty; the text is then stored, and list_messages finds it by its words. It is an automatic transcript: names, numbers, dialects and sentences that mix two languages can be wrong, so say so when something important rests on it. For a long voice note, the tool may ask to be called again a minute later."},
+		withStore(s, s.transcribeVoiceNote))
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -576,4 +581,48 @@ func (s *Server) downloadMedia(ctx context.Context, _ *mcp.CallToolRequest, in D
 		return nil, DownloadOutput{}, err
 	}
 	return nil, DownloadOutput{Path: res.Path, MediaType: res.MediaType, Filename: res.Filename, Size: res.Size, Cached: res.Cached}, nil
+}
+
+// transcribeWait is how long one call waits for the daemon.
+const transcribeWait = 50 * time.Second
+
+// TranscribeInput is the input of transcribe_voice_note.
+type TranscribeInput struct {
+	MessageID string `json:"message_id" jsonschema:"id of the voice note (from list_messages)"`
+	ChatJID   string `json:"chat_jid" jsonschema:"chat_jid of that message"`
+}
+
+// TranscribeOutput is the output of transcribe_voice_note.
+type TranscribeOutput struct {
+	Text string `json:"text" jsonschema:"what is said in the voice note, empty when no speech was recognised"`
+	Note string `json:"note,omitempty"`
+}
+
+func (s *Server) transcribeVoiceNote(ctx context.Context, _ *mcp.CallToolRequest, in TranscribeInput) (*mcp.CallToolResult, TranscribeOutput, error) {
+	if strings.TrimSpace(in.MessageID) == "" || strings.TrimSpace(in.ChatJID) == "" {
+		return nil, TranscribeOutput{}, errors.New("message_id and chat_jid are both required: take them from a list_messages result whose media_type is audio")
+	}
+	// Already transcribed: no need for the daemon.
+	text, err := s.store.VoiceText(ctx, in.MessageID, in.ChatJID)
+	if err != nil {
+		return nil, TranscribeOutput{}, err
+	}
+	if text == "" {
+		// MCP clients give up on a tool after a minute or so. The daemon goes on
+		// and stores the text, so a later call gets it.
+		ctx, cancel := context.WithTimeout(ctx, transcribeWait)
+		defer cancel()
+		res, err := s.sender.Transcribe(ctx, ipc.DownloadParams{MessageID: in.MessageID, ChatJID: in.ChatJID})
+		if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, TranscribeOutput{}, errors.New("the voice note is still being transcribed: call transcribe_voice_note again in a minute")
+		}
+		if err != nil {
+			return nil, TranscribeOutput{}, err
+		}
+		text = res.Text
+	}
+	if text == "" {
+		return nil, TranscribeOutput{Note: "No speech was recognised in this voice note."}, nil
+	}
+	return nil, TranscribeOutput{Text: text}, nil
 }

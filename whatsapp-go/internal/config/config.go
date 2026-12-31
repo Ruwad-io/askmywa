@@ -48,6 +48,8 @@ type Paths struct {
 	// downloaded files can be forwarded.
 	MediaDir string
 	LogDir   string
+	// VoiceDir holds the speech models, once voice-setup has run.
+	VoiceDir string
 }
 
 // Default returns the paths for the current user, honouring the environment overrides.
@@ -133,6 +135,7 @@ func FromDataDir(dataDir string) Paths {
 		SendRoot:   filepath.Join(dataDir, "files"),
 		MediaDir:   filepath.Join(dataDir, "files", "media"),
 		LogDir:     filepath.Join(dataDir, "logs"),
+		VoiceDir:   filepath.Join(dataDir, "voice"),
 	}
 }
 

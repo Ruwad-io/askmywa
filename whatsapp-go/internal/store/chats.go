@@ -151,6 +151,7 @@ func scanChat(sc scanner, withMessage bool) (Chat, error) {
 		}
 		msg := Message{ID: mID.String, ChatJID: mChat.String, ChatName: mChatName.String, SenderPhone: mPhone.String, SenderLID: mLID.String,
 			Content: mContent.String, Timestamp: t, IsFromMe: mFromMe.Int64 != 0, MediaType: mMedia.String, Filename: mFile.String}
+		msg.Transcribed = msg.isTranscript()
 		switch {
 		case msg.IsFromMe:
 			msg.SenderName = "Me"
