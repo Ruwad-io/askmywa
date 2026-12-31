@@ -181,7 +181,8 @@ func runDaemon(args []string) error {
 	}
 	updater := update.New(paths, version)
 	updater.Log = log
-	if err := updater.HandOver(true); err != nil {
+	// A daemon run by hand is not the one that tries a new version out.
+	if err := updater.HandOver(*background); err != nil {
 		return err
 	}
 	log.Info("askmywa daemon starting", "version", version)

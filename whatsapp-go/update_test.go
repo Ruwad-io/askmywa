@@ -220,6 +220,35 @@ func TestUpdateEndToEnd(t *testing.T) {
 		t.Errorf("status: %v\n%s", err, out)
 	}
 
+	// A daemon run by hand uses the confirmed version, and leaves the state alone.
+	before := state.State()
+	other := config.FromDataDir(filepath.Join(dir, "e"))
+	if err := os.MkdirAll(filepath.Dir(other.UpdateDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(other.UpdateDir, os.DirFS(paths.UpdateDir)); err != nil {
+		t.Fatal(err)
+	}
+	pending := update.New(other, "1.0.0")
+	if err := os.WriteFile(filepath.Join(other.UpdateDir, "state.json"), []byte(`{"active":"1.1.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	byHand := exec.Command(installed, "daemon", "--data-dir", other.DataDir, "--pair", "wait")
+	if err := byHand.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("the daemon run by hand starts", func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		st, err := ipc.NewClient(other.Socket).Status(ctx)
+		return err == nil && st.Version == "1.0.0"
+	})
+	_ = byHand.Process.Kill()
+	_ = byHand.Wait()
+	if st := pending.State(); st.Starts != 0 || state.State().Active != before.Active {
+		t.Errorf("a daemon run by hand counted as a start: %+v", st)
+	}
+
 	rel.publish(t, "1.2.0", forged, stranger)
 	time.Sleep(3 * time.Second) // ten checks at this pace
 	if v, st := serviceVersion(), state.State(); v != "1.1.0" || st.Active != "1.1.0" {
@@ -237,6 +266,10 @@ func TestUpdateEndToEnd(t *testing.T) {
 	if v := serviceVersion(); v != "1.1.0" {
 		t.Errorf("the refused version came back: %q", v)
 	}
+	// Stopping the installed program stops the version it handed over to.
+	stop()
+	service.Wait()
+	waitFor("the service stops", func() bool { return serviceVersion() == "" })
 	if raw, _ := os.ReadFile(logs); bytes.Contains(raw, []byte("1.2.0")) {
 		t.Error("the forged version was used")
 	}
