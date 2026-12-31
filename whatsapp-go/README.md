@@ -197,15 +197,27 @@ List tools return `has_more` and `next_cursor`; pass the cursor back as `cursor`
 English; `--languages` picks others among 75). From then on, each new voice note is
 turned into text on this computer as it arrives, and `list_messages` finds it by its
 words, marked `transcribed`. View-once voice notes are only read on request. Without
-`voice-setup`, nothing changes. `askmywa transcribe FILE.ogg` tries a file.
+`voice-setup`, nothing changes.
+
+Name only the languages you really hear: fewer candidates, fewer mistakes. Running
+`voice-setup --languages` again replaces the list.
+
+To try it without storing anything, `askmywa transcribe FILE.ogg` reads a file, and
+`askmywa transcribe --chat Mum --chat Dad --last 5` prints the last voice notes of these
+chats (the running daemon downloads them; the audio is deleted afterwards).
 
 The recogniser is [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) by
 Telegram (Apache-2.0), compiled to WebAssembly (`scripts/build-tinyasr.sh`) and run
 inside the askmywa process: it can reach neither the disk nor the network.
 
-Known limits: one language is chosen per voice note, from its first 30 seconds of
-speech, and what is said in another one is **missing from the text**; spoken dialects
-were not measured; it needs a 64-bit computer.
+A voice note can go from one language to another: it is cut at its pauses into blocks of
+3 to 6 seconds, and each is read in its own language. On 40 notes made of French and
+Arabic sentences read aloud (FLEURS clips, native build of the same models), 7 to 13% of
+the words are wrong, against 26 to 49% when the whole note was read in one language.
+
+Known limits: a few words of one language **inside a sentence** of the other are misread or
+missing, which is common in Darija mixed with French; spoken dialects were not measured; it
+needs a 64-bit computer.
 
 ## Troubleshooting
 

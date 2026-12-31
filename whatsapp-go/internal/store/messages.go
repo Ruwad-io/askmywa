@@ -25,7 +25,7 @@ type Message struct {
 	IsFromMe    bool      `json:"is_from_me"`
 	MediaType   string    `json:"media_type,omitempty" jsonschema:"image, video, audio, document or sticker when the message carries media; pass id and chat_jid to download_media"`
 	Filename    string    `json:"filename,omitempty" jsonschema:"file name the media is saved under by download_media"`
-	Transcribed bool      `json:"transcribed,omitempty" jsonschema:"true when content is the automatic transcript of a voice note: it can contain mistakes, above all in names and numbers, and lacks passages spoken in a second language"`
+	Transcribed bool      `json:"transcribed,omitempty" jsonschema:"true when content is the automatic transcript of a voice note: it can contain mistakes, above all in names, numbers and dialects, and where the speaker mixes two languages in one sentence"`
 }
 
 // Hit is a message returned by ListMessages, with its neighbours when the
@@ -176,6 +176,8 @@ type MessageQuery struct {
 	Before  time.Time
 	// Senders restricts to messages from these people (any form of identity).
 	Senders []Identity
+	// MediaType restricts to messages carrying this kind of media.
+	MediaType string
 	// Query is a full-text search; words are matched by prefix, accent- and case-insensitively.
 	Query  string
 	Limit  int
@@ -264,6 +266,10 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]Hit, Page, 
 		clause, a := senderFilter(q.Senders)
 		where = append(where, clause)
 		args = append(args, a...)
+	}
+	if q.MediaType != "" {
+		where = append(where, "m.media_type = ?")
+		args = append(args, q.MediaType)
 	}
 	if fts := FTSQuery(q.Query); fts != "" {
 		where = append(where, "m.seq IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)")

@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -48,8 +49,9 @@ var ErrNotInstalled = errors.New("voice note transcription is not set up on this
 type Result struct {
 	// Text is empty when nobody speaks.
 	Text string
-	// Language is the code of the language it was read in, such as "fr".
-	Language string
+	// Languages are the codes of the languages it was read in, such as "fr",
+	// in the order they are first spoken.
+	Languages []string
 }
 
 // Engine transcribes voice notes with the models Install put in Dir.
@@ -69,8 +71,8 @@ func (e *Engine) Installed() bool {
 }
 
 // Transcribe returns the words of an Ogg/Opus voice note. Calls wait for
-// each other. The whole note is read in one language, the one of its first
-// 30 seconds of speech: the model skips passages in another.
+// each other. A note may go from one language to another; a few words of one
+// inside a sentence of the other are read as the language of the sentence.
 func (e *Engine) Transcribe(ctx context.Context, ogg []byte) (Result, error) {
 	if !e.Installed() {
 		return Result{}, ErrNotInstalled
@@ -189,47 +191,85 @@ func (m *machine) transcribe(dir string, installed []Pack, pcm []int16) (Result,
 	}
 	vadPtr, vadLen := m.put(vad)
 	audio, _ := m.put(floats(pcm))
-	samples := uint64(len(pcm))
 
-	lang, err := m.detect(dir, installed, vadPtr, vadLen, audio, samples)
-	if err != nil || lang == "" {
-		return Result{}, err
-	}
-	pack, ok := packFor(installed, lang)
-	if !ok {
-		return Result{}, fmt.Errorf("speech engine: no model for language %q", lang)
-	}
-	model, err := readModel(dir, pack)
+	found, err := m.detect(dir, chosen(dir, installed), vadPtr, vadLen, audio, pcm)
 	if err != nil {
 		return Result{}, err
 	}
-	reason := m.buffer(errSize)
-	modelPtr, modelLen := m.put(model)
-	models := uint64(m.call("tinyasr_load", modelPtr, modelLen, vadPtr, vadLen, reason, errSize))
-	m.free(modelPtr, modelLen)
-	if m.err == nil && models == 0 {
-		return Result{}, fmt.Errorf("load the %s model: %s", pack.Name, m.text(uint32(reason)))
+	var res Result
+	for _, s := range found {
+		if !slices.Contains(res.Languages, s.lang) {
+			res.Languages = append(res.Languages, s.lang)
+		}
 	}
-	code, _ := m.put(append([]byte(lang), 0))
+	// One language after the other, so that one model is in memory at a time.
+	texts := make([]string, len(found))
+	for _, lang := range res.Languages {
+		models, err := m.load(dir, installed, lang, vadPtr, vadLen)
+		if err != nil {
+			return Result{}, err
+		}
+		for i, s := range found {
+			if s.lang != lang {
+				continue
+			}
+			if texts[i], err = m.read(models, s, audio); err != nil {
+				return Result{}, err
+			}
+		}
+		m.call("tinyasr_free", models)
+	}
+	if m.err != nil {
+		return Result{}, m.err
+	}
+	texts = slices.DeleteFunc(texts, func(t string) bool { return t == "" })
+	res.Text = strings.Join(texts, " ")
+	return res, nil
+}
+
+// load returns the recogniser of lang.
+func (m *machine) load(dir string, installed []Pack, lang string, vad, vadLen uint64) (uint64, error) {
+	pack, ok := packFor(installed, lang)
+	if !ok {
+		return 0, fmt.Errorf("speech engine: no model for language %q", lang)
+	}
+	data, err := readModel(dir, pack)
+	if err != nil {
+		return 0, err
+	}
+	reason := m.buffer(errSize)
+	ptr, size := m.put(data)
+	models := uint64(m.call("tinyasr_load", ptr, size, vad, vadLen, reason, errSize))
+	m.free(ptr, size)
+	if m.err == nil && models == 0 {
+		return 0, fmt.Errorf("load the %s model: %s", pack.Name, m.text(uint32(reason)))
+	}
+	return models, m.err
+}
+
+// read returns the words of one span of the audio.
+func (m *machine) read(models uint64, s span, audio uint64) (string, error) {
+	reason := m.buffer(errSize)
+	code, _ := m.put(append([]byte(s.lang), 0))
 	file := uint64(m.call("tinyasr_file_new", models, code, 0, reason, errSize))
 	if m.err == nil && file == 0 {
-		return Result{}, fmt.Errorf("read in %s: %s", lang, m.text(uint32(reason)))
+		return "", fmt.Errorf("read in %s: %s", s.lang, m.text(uint32(reason)))
 	}
 	var words []string
 	const chunk = 10 * media.SpeechRate // short enough to stop soon when asked to
-	for from := uint64(0); m.err == nil; {
+	for from, finished := s.from, false; m.err == nil; {
 		piece := m.call("tinyasr_file_next", file)
 		if piece == 0 {
 			// The module wants more audio, or has read it all.
-			if from > samples {
+			if finished {
 				break
 			}
-			if n := min(chunk, samples-from); n > 0 {
-				m.call("tinyasr_file_push", file, audio+4*from, n)
+			if n := min(chunk, s.to-from); n > 0 {
+				m.call("tinyasr_file_push", file, audio+4*uint64(from), uint64(n))
 				from += n
 			} else {
 				m.call("tinyasr_file_finish", file)
-				from = samples + 1
+				finished = true
 			}
 			continue
 		}
@@ -238,7 +278,7 @@ func (m *machine) transcribe(dir string, installed []Pack, pcm []int16) (Result,
 			Join bool   `json:"join"`
 		}
 		if err := json.Unmarshal([]byte(m.text(piece)), &ws); err != nil && m.err == nil {
-			return Result{}, fmt.Errorf("speech engine: %w", err)
+			return "", fmt.Errorf("speech engine: %w", err)
 		}
 		for _, w := range ws {
 			// Some scripts write no space between words.
@@ -249,48 +289,59 @@ func (m *machine) transcribe(dir string, installed []Pack, pcm []int16) (Result,
 			words = append(words, w.Text)
 		}
 	}
-	if m.err != nil {
-		return Result{}, m.err
-	}
-	return Result{Text: strings.TrimSpace(strings.Join(words, " ")), Language: lang}, nil
+	m.call("tinyasr_file_free", file)
+	return strings.TrimSpace(strings.Join(words, " ")), m.err
 }
 
-// detect returns which of the installed languages is spoken, or "" when
+// detect returns which of the languages is spoken where, or nothing when
 // there is no speech.
-func (m *machine) detect(dir string, installed []Pack, vad, vadLen, audio, samples uint64) (string, error) {
+func (m *machine) detect(dir string, languages []string, vad, vadLen, audio uint64, pcm []int16) ([]span, error) {
 	data, err := readModel(dir, lidPack)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	ptr, size := m.put(data)
 	model := uint64(m.call("tinylid_load", ptr, size))
 	m.free(ptr, size)
 	if m.err == nil && model == 0 {
-		return "", errors.New("the language detection model is damaged: run `askmywa voice-setup` again")
+		return nil, errors.New("the language detection model is damaged: run `askmywa voice-setup` again")
 	}
 	if m.call("tinylid_set_vad", model, vad, vadLen) != 0 && m.err == nil {
-		return "", errors.New("the voice detection model is damaged: run `askmywa voice-setup` again")
+		return nil, errors.New("the voice detection model is damaged: run `askmywa voice-setup` again")
 	}
-	var codes []string
-	for _, p := range installed {
-		codes = append(codes, p.Languages()...)
+	list, _ := m.put(append([]byte(strings.Join(languages, ",")), 0))
+	// Where each language is in the detector's answer.
+	index := make([]int, len(languages))
+	total := int(m.call("tinylid_num_languages", model))
+	for i := range total {
+		if l := slices.Index(languages, m.text(m.call("tinylid_language", model, uint64(i)))); l >= 0 {
+			index[l] = i
+		}
 	}
-	list, _ := m.put(append([]byte(strings.Join(codes, ",")), 0))
-	const langSize = 32
-	out := m.buffer(langSize)
-	// One minute is enough: the detector uses 30 s of speech.
-	found := m.call("tinylid_detect", model, audio, min(samples, 60*media.SpeechRate), list, out, langSize, 0)
+	const room = 4 * (blockMax + blockMin)
+	speech, probs := m.buffer(room), m.buffer(4*total)
+	limits := blocks(pcm)
+	said := make([]heard, len(limits)-1)
+	for i := range said {
+		n := int32(m.call("tinylid_speech", model, audio+4*uint64(limits[i]), uint64(limits[i+1]-limits[i]), speech))
+		if n == 0 {
+			continue
+		}
+		if n < 0 || m.call("tinylid_predict", model, speech, uint64(n), media.SpeechRate, 0, probs) != 0 ||
+			m.call("tinylid_restrict", model, probs, list, probs) != 0 {
+			return nil, errors.New("speech engine: language detection failed")
+		}
+		said[i] = heard{speech: int(n), p: make([]float64, len(languages))}
+		for l := range languages {
+			if m.err == nil {
+				v, _ := m.mod.Memory().ReadFloat32Le(uint32(probs) + 4*uint32(index[l]))
+				said[i].p[l] = float64(v)
+			}
+		}
+	}
+	m.free(speech, room)
 	m.call("tinylid_free", model)
-	if m.err != nil {
-		return "", m.err
-	}
-	if int32(found) < 0 {
-		return "", errors.New("speech engine: language detection failed")
-	}
-	if found == 0 {
-		return "", nil
-	}
-	return m.text(uint32(out)), m.err
+	return spans(limits, said, languages), m.err
 }
 
 func readModel(dir string, p Pack) ([]byte, error) {

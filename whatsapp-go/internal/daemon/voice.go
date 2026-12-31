@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"askmywa/internal/ipc"
@@ -98,6 +99,6 @@ func (d *Daemon) transcribe(ctx context.Context, p ipc.DownloadParams) (ipc.Tran
 		return none, err
 	}
 	// The log never holds what was said.
-	d.log.Info("voice note transcribed", "id", p.MessageID, "language", res.Language, "took", time.Since(started).Round(100*time.Millisecond))
+	d.log.Info("voice note transcribed", "id", p.MessageID, "languages", strings.Join(res.Languages, ","), "took", time.Since(started).Round(100*time.Millisecond))
 	return ipc.TranscribeResult{Text: res.Text}, nil
 }

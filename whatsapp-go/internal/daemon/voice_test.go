@@ -32,7 +32,7 @@ type fakeVoice struct {
 func (f *fakeVoice) Installed() bool { return !f.missing }
 func (f *fakeVoice) Transcribe(_ context.Context, ogg []byte) (transcribe.Result, error) {
 	f.heard = append(f.heard, string(ogg))
-	return transcribe.Result{Text: f.text, Language: "fr"}, f.err
+	return transcribe.Result{Text: f.text, Languages: []string{"fr"}}, f.err
 }
 
 const voiceChat = "33600000001@s.whatsapp.net"

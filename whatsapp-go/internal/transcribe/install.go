@@ -36,7 +36,7 @@ func Missing(dir string, languages []string) ([]Pack, error) {
 	for _, lang := range languages {
 		p, ok := packFor(packs, strings.TrimSpace(lang))
 		if !ok {
-			return nil, fmt.Errorf("no speech model for language %q: choose among %s", lang, strings.Join(Languages(), ", "))
+			return nil, unknownLanguage(lang)
 		}
 		if !slices.Contains(want, p) {
 			want = append(want, p)
@@ -46,6 +46,10 @@ func Missing(dir string, languages []string) ([]Pack, error) {
 		st, err := os.Stat(filepath.Join(dir, p.file()))
 		return err == nil && st.Size() == p.Size
 	}), nil
+}
+
+func unknownLanguage(lang string) error {
+	return fmt.Errorf("no speech model for language %q: choose among %s", lang, strings.Join(Languages(), ", "))
 }
 
 // Install downloads packs into dir. A file takes its name only once its

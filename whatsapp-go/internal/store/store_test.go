@@ -203,6 +203,16 @@ func TestSenderFilterAcceptsEveryIdentityForm(t *testing.T) {
 	}
 }
 
+func TestMediaTypeFilter(t *testing.T) {
+	s, ctx := fixture(t)
+	for kind, want := range map[string]string{"image": "[M6]", "audio": "[]"} {
+		got, _, err := s.ListMessages(ctx, MessageQuery{MediaType: kind})
+		if err != nil || fmt.Sprint(ids(got)) != want {
+			t.Errorf("%s: %v, %v", kind, ids(got), err)
+		}
+	}
+}
+
 func TestSenderNamesAreStoredAndRefreshed(t *testing.T) {
 	s, ctx := fixture(t)
 	got, _, _ := s.ListMessages(ctx, MessageQuery{ChatJID: "120363@g.us"})

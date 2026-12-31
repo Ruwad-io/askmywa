@@ -119,7 +119,7 @@ func (s *Server) register(srv *mcp.Server) {
 		Description: "Download the media (image, video, audio, document, sticker) attached to a message and return its local path. Use the id and chat_jid of a list_messages result whose media_type is set."},
 		withStore(s, s.downloadMedia))
 	mcp.AddTool(srv, &mcp.Tool{Name: "transcribe_voice_note", Title: "Read a voice note", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, IdempotentHint: true, DestructiveHint: new(bool), OpenWorldHint: ptr(true)},
-		Description: "Return what is said in a WhatsApp voice note. The speech model runs on the user's computer: the audio is not sent anywhere. Use the id and chat_jid of a list_messages result whose media_type is audio and whose content is empty; the text is then stored, and list_messages finds it by its words. It is an automatic transcript in one language: names, numbers and dialects can be wrong, and a passage spoken in a second language is missing, so say so when something important rests on it. For a long voice note, the tool may ask to be called again a minute later."},
+		Description: "Return what is said in a WhatsApp voice note. The speech model runs on the user's computer: the audio is not sent anywhere. Use the id and chat_jid of a list_messages result whose media_type is audio and whose content is empty; the text is then stored, and list_messages finds it by its words. It is an automatic transcript: names, numbers, dialects and sentences that mix two languages can be wrong, so say so when something important rests on it. For a long voice note, the tool may ask to be called again a minute later."},
 		withStore(s, s.transcribeVoiceNote))
 }
 

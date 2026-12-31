@@ -58,8 +58,8 @@ Usage:
       Show the daemon's connection state and database counts.
   askmywa voice-setup [--languages fr,ar,en] [--data-dir DIR]
       Download the speech models once (about 30 MB per language), so that voice notes are turned into text on this computer.
-  askmywa transcribe [--data-dir DIR] FILE.ogg...
-      Print what is said in voice note files, to try the models.
+  askmywa transcribe [--data-dir DIR] FILE.ogg... | --chat NAME [--chat NAME]... [--last 3]
+      Print what is said in voice note files, or in the last voice notes of a chat, to try the models. Stores nothing.
   askmywa version
 
 Environment: ASKMYWA_DATA_DIR, ASKMYWA_SEND_ROOT (WHATSAPP_MCP_* is still read).

@@ -108,3 +108,46 @@ func installedPacks(dir string) []Pack {
 	}
 	return slices.DeleteFunc(slices.Clone(packs), func(p Pack) bool { return !has(p) })
 }
+
+// languagesFile holds the languages the user named in voice-setup, one per
+// line. A pack may read more of them than the user speaks (Italian comes with
+// English), and a short passage is easily taken for one of those.
+const languagesFile = "languages"
+
+// Choose limits the languages voice notes are read in to these, which
+// replace the ones chosen before.
+func Choose(dir string, languages []string) error {
+	var codes []string
+	for _, lang := range languages {
+		lang = strings.TrimSpace(lang)
+		p, ok := packFor(packs, lang)
+		if !ok {
+			return unknownLanguage(lang)
+		}
+		all := p.Languages()
+		if i := slices.IndexFunc(all, func(l string) bool { return strings.EqualFold(l, lang) }); i >= 0 {
+			all = all[i : i+1]
+		}
+		codes = append(codes, all...)
+	}
+	return os.WriteFile(filepath.Join(dir, languagesFile), []byte(strings.Join(codes, "\n")+"\n"), 0o600)
+}
+
+// chosen returns the languages to listen for: those of Choose the installed
+// packs read, or all the packs read when there are none.
+func chosen(dir string, installed []Pack) []string {
+	var all, wanted []string
+	for _, p := range installed {
+		all = append(all, p.Languages()...)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, languagesFile))
+	for _, lang := range strings.Fields(string(data)) {
+		if slices.Contains(all, lang) && !slices.Contains(wanted, lang) {
+			wanted = append(wanted, lang)
+		}
+	}
+	if len(wanted) == 0 {
+		return all
+	}
+	return wanted
+}
