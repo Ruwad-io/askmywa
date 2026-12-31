@@ -262,6 +262,41 @@ func TestTurningUpdatesOff(t *testing.T) {
 	}
 }
 
+func TestSwitchWaitsAndObeysTheSetting(t *testing.T) {
+	trust(t)
+	old := pace
+	pace = "1ms"
+	defer func() { pace = old }()
+	u := testUpdater(t, "0.3.0")
+	resumed := 0
+	// after tries, the service is idle; before is called at each try.
+	after := func(tries int, before func()) func() (func(), bool) {
+		return func() (func(), bool) {
+			before()
+			tries--
+			return func() { resumed++ }, tries < 0
+		}
+	}
+	ctx := context.Background()
+	if u.switchTo(ctx, "0.4.0", after(3, func() { _ = u.SetAuto(false) })) || u.State().Active != "" {
+		t.Error("switched although updates were turned off during the wait")
+	}
+	_ = u.SetAuto(true)
+	if !u.switchTo(ctx, "0.4.0", after(3, func() {})) || u.State().Active != "0.4.0" || resumed != 0 {
+		t.Errorf("did not switch once idle: %+v, resumed %d", u.State(), resumed)
+	}
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	if u.switchTo(stopped, "0.5.0", after(3, func() {})) {
+		t.Error("switched while the service was stopping")
+	}
+	// The state cannot be written: the service must accept requests again.
+	u.Dir = filepath.Join(u.statePath(), "x")
+	if u.switchTo(ctx, "0.5.0", after(0, func() {})) || resumed != 1 {
+		t.Errorf("left paused after a failed switch (resumed %d)", resumed)
+	}
+}
+
 func TestDue(t *testing.T) {
 	now := time.Now()
 	for next, want := range map[time.Time]bool{{}: true, now.Add(-time.Hour): true, now.Add(time.Hour): false, now.AddDate(3, 0, 0): true} {

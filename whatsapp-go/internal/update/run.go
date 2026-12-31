@@ -19,8 +19,8 @@ func delay(d time.Duration) time.Duration {
 
 // Run keeps the background service up to date until ctx is done. It returns
 // ErrRestart when a new version is ready and the service should start
-// again. busy reports work that a restart would cut short.
-func (u *Updater) Run(ctx context.Context, busy func() bool) error {
+// again. pause makes the service refuse new work, once none is in progress.
+func (u *Updater) Run(ctx context.Context, pause func() (resume func(), ok bool)) error {
 	if u.trying(u.State()) {
 		// Long enough to open the archive and reconnect to WhatsApp.
 		if !sleep(ctx, delay(time.Minute)) {
@@ -65,19 +65,35 @@ func (u *Updater) Run(ctx context.Context, busy func() bool) error {
 			u.Log.Warn("update failed, staying on this version", "version", m.Version, "error", err)
 			continue
 		}
-		for busy() {
-			if !sleep(ctx, delay(5*time.Second)) {
-				return nil
-			}
+		if u.switchTo(ctx, m.Version, pause) {
+			return ErrRestart
 		}
-		if err := u.activate(m.Version); err != nil {
-			u.Log.Warn("could not switch to the new version", "error", err)
-			continue
-		}
-		u.Log.Info("switching to a new version", "from", u.Version, "to", m.Version)
-		return ErrRestart
 	}
 	return nil
+}
+
+// switchTo makes version the next one to start, as soon as nothing is in
+// progress. On success the service stays paused: it must restart.
+func (u *Updater) switchTo(ctx context.Context, version string, pause func() (resume func(), ok bool)) bool {
+	for {
+		// The download and the wait can be long: updates may be off by now.
+		if ok, why := u.Enabled(); !ok {
+			u.Log.Info("not switching to the new version", "version", version, "reason", why)
+			return false
+		}
+		if resume, ok := pause(); ok {
+			if err := u.activate(version); err != nil {
+				u.Log.Warn("could not switch to the new version", "error", err)
+				resume()
+				return false
+			}
+			u.Log.Info("switching to a new version", "from", u.Version, "to", version)
+			return true
+		}
+		if !sleep(ctx, delay(5*time.Second)) {
+			return false
+		}
+	}
 }
 
 // due reports whether the check planned at next should run. A date far

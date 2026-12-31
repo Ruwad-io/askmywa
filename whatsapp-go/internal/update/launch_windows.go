@@ -37,11 +37,12 @@ func (u *Updater) HandOver(service bool) error {
 			if !service || u.State().Confirmed {
 				return nil
 			}
-		} else if !service || code != exitRestart && (code == 0 || u.State().Confirmed) {
+		} else if !service || code != exitRestart && u.State().Confirmed {
 			os.Exit(code)
 		}
 		// The service restarts: at once on request, after a pause when a
-		// new version stopped by itself.
+		// new version stopped by itself, even with code 0: the task
+		// scheduler would not start it again.
 		if err != nil || code != exitRestart {
 			time.Sleep(delay(10 * time.Second))
 		}

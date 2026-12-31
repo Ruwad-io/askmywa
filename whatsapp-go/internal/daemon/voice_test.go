@@ -148,30 +148,65 @@ func TestOnlyLiveVoiceNotesAreQueued(t *testing.T) {
 	}
 }
 
-// An update restarts the daemon: it must wait for work in progress.
-func TestBusyWhileWorking(t *testing.T) {
+// An update restarts the daemon: it must wait for work in progress, and
+// nothing may start once it is about to restart.
+func TestPauseWaitsForWork(t *testing.T) {
 	d, v := voiceDaemon(t, slog.New(slog.DiscardHandler))
-	if d.busy() {
-		t.Fatal("an idle daemon says it is busy")
+	canPause := func() bool {
+		resume, ok := d.pause()
+		if ok {
+			resume()
+		}
+		return ok
+	}
+	if !canPause() {
+		t.Fatal("an idle daemon cannot be paused")
 	}
 	p := putVoice(t, d, "V1", "audio")
 	d.queueVoice(p)
-	if !d.busy() {
-		t.Error("a voice note is waiting")
+	if canPause() {
+		t.Error("paused with a voice note waiting")
 	}
 	<-d.voiceQueue
-	busyInside := false
-	d.voice = watchVoice{v, func() { busyInside = d.busy() }}
-	raw := []byte(`{"message_id":"V1","chat_jid":"` + voiceChat + `"}`)
-	if _, err := d.Handle(context.Background(), ipc.MethodTranscribe, raw); err != nil {
+	pausedInside := true
+	d.voice = watchVoice{v, func() { pausedInside = canPause() }}
+	transcribe := func() error {
+		_, err := d.Handle(context.Background(), ipc.MethodTranscribe, []byte(`{"message_id":"V1","chat_jid":"`+voiceChat+`"}`))
+		return err
+	}
+	if err := transcribe(); err != nil {
 		t.Fatal(err)
 	}
-	if !busyInside || d.busy() {
-		t.Errorf("during a request: %v, after: %v", busyInside, d.busy())
+	if pausedInside {
+		t.Error("paused during a request")
+	}
+	resume, ok := d.pause()
+	if !ok {
+		t.Fatal("cannot be paused after the request")
+	}
+	if err := transcribe(); !errors.Is(err, errPaused) {
+		t.Errorf("a request started while paused: %v", err)
+	}
+	if _, err := d.Handle(context.Background(), ipc.MethodStatus, nil); err != nil {
+		t.Errorf("status while paused: %v", err)
+	}
+	done := d.work() // a history sync WhatsApp sent meanwhile
+	settled := make(chan struct{})
+	go func() { d.settle(context.Background()); close(settled) }()
+	select {
+	case <-settled:
+		t.Error("restarted during a history sync")
+	case <-time.After(700 * time.Millisecond):
+	}
+	done()
+	<-settled
+	resume()
+	if err := transcribe(); err != nil {
+		t.Errorf("after resuming: %v", err)
 	}
 	d.pair.active = true
-	if !d.busy() {
-		t.Error("a pairing code is waiting")
+	if canPause() {
+		t.Error("paused with a pairing code waiting")
 	}
 }
 

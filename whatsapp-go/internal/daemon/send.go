@@ -29,7 +29,11 @@ func (d *Daemon) Handle(ctx context.Context, method string, params json.RawMessa
 	case ipc.MethodStatus:
 		return d.status(ctx)
 	}
-	defer d.work()()
+	done, err := d.admit()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	switch method {
 	case ipc.MethodSendMessage:
 		var p ipc.SendMessageParams

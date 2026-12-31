@@ -10,6 +10,9 @@ import (
 
 var version string
 
+// clean makes the service stop with exit code 0.
+var clean string
+
 func main() {
 	switch os.Args[1] {
 	case "version":
@@ -18,6 +21,8 @@ func main() {
 		_, _ = bufio.NewReader(os.Stdin).ReadBytes('\n')
 		fmt.Println(`{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"askmywa"}}}`)
 	default:
-		os.Exit(1)
+		if clean == "" {
+			os.Exit(1)
+		}
 	}
 }

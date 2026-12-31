@@ -108,7 +108,7 @@ func archive(t *testing.T, program string) []byte {
 // and recovers from one that does not start.
 func TestUpdateEndToEnd(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds four programs")
+		t.Skip("builds five programs")
 	}
 	pub, key, _ := ed25519.GenerateKey(nil)
 	_, stranger, _ := ed25519.GenerateKey(nil)
@@ -123,14 +123,14 @@ func TestUpdateEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	build := func(version, pkg string) string {
+	build := func(version, pkg, extra string) string {
 		out := filepath.Join(dir, "askmywa-"+version)
 		if runtime.GOOS == "windows" {
 			out += ".exe"
 		}
 		const u = "askmywa/internal/update."
 		flags := strings.Join([]string{"-X main.version=" + version, "-X " + u + "manifestURL=" + srv.URL + "/update.json",
-			"-X " + u + "publicKeys=" + base64.StdEncoding.EncodeToString(pub), "-X " + u + "pace=300ms"}, " ")
+			"-X " + u + "publicKeys=" + base64.StdEncoding.EncodeToString(pub), "-X " + u + "pace=300ms", extra}, " ")
 		cmd := exec.Command("go", "build", "-ldflags", flags, "-o", out, pkg)
 		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 		if msg, err := cmd.CombinedOutput(); err != nil {
@@ -138,8 +138,9 @@ func TestUpdateEndToEnd(t *testing.T) {
 		}
 		return out
 	}
-	installed := build("1.0.0", ".")
-	good, forged, broken := build("1.1.0", "."), build("1.2.0", "."), build("1.3.0", "./testdata/broken")
+	installed := build("1.0.0", ".", "")
+	good, forged := build("1.1.0", ".", ""), build("1.2.0", ".", "")
+	broken, quitter := build("1.3.0", "./testdata/broken", ""), build("1.4.0", "./testdata/broken", "-X main.clean=1")
 
 	paths := config.FromDataDir(filepath.Join(dir, "d"))
 	logs := filepath.Join(dir, "daemon.log")
@@ -152,7 +153,9 @@ func TestUpdateEndToEnd(t *testing.T) {
 		for ctx.Err() == nil {
 			cmd := exec.CommandContext(ctx, installed, "daemon", "--background", "--data-dir", paths.DataDir, "--log-file", logs)
 			cmd.Env = append(os.Environ(), "ASKMYWA_DATA_DIR="+paths.DataDir)
-			_ = cmd.Run()
+			if err := cmd.Run(); err == nil && runtime.GOOS == "windows" {
+				return // the task scheduler only restarts after a failure
+			}
 			time.Sleep(200 * time.Millisecond)
 		}
 	}()
@@ -198,7 +201,7 @@ func TestUpdateEndToEnd(t *testing.T) {
 		if err := cmd.Wait(); err != nil {
 			t.Errorf("serve: %v", err)
 		}
-		for _, v := range []string{"1.0.0", "1.1.0", "1.2.0", "1.3.0"} {
+		for _, v := range []string{"1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"} {
 			if strings.Contains(line, `"version":"`+v+`"`) {
 				return v
 			}
@@ -255,10 +258,12 @@ func TestUpdateEndToEnd(t *testing.T) {
 		t.Errorf("a release signed with another key: service %q, state %+v", v, st)
 	}
 
-	rel.publish(t, "1.3.0", broken, key)
-	waitFor("the service goes back", func() bool {
-		return slices.Contains(state.State().Refused, "1.3.0") && serviceVersion() == "1.1.0"
-	})
+	for version, program := range map[string]string{"1.3.0": broken, "1.4.0": quitter} {
+		rel.publish(t, version, program, key)
+		waitFor("the service goes back from "+version, func() bool {
+			return slices.Contains(state.State().Refused, version) && serviceVersion() == "1.1.0"
+		})
+	}
 	if v := serveVersion(); v != "1.1.0" {
 		t.Errorf("after going back, MCP clients get %q", v)
 	}
