@@ -5,6 +5,8 @@ go 1.26.12
 require (
 	github.com/mdp/qrterminal v1.0.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
+	github.com/pion/opus v0.2.0
+	github.com/tetratelabs/wazero v1.12.0
 	go.mau.fi/whatsmeow v0.0.0-20261222190848-64f7de68a738
 	golang.org/x/text v0.45.0
 	google.golang.org/protobuf v1.36.12

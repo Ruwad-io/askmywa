@@ -186,8 +186,26 @@ Inside the data folder:
 | `get_chat`, `get_direct_chat_by_contact`, `get_contact_chats`, `get_last_interaction`, `get_message_context` | Read-only lookups |
 | `send_message`, `send_file`, `send_audio_message` | Return a preview and send nothing unless `confirm=true`. A name that matches several contacts is refused with the list of candidates |
 | `download_media` | Downloads once, then returns the cached file |
+| `transcribe_voice_note` | Runs a local speech model (see Voice notes), then returns the stored text |
 
 List tools return `has_more` and `next_cursor`; pass the cursor back as `cursor` for the next page. Read tools are annotated `readOnlyHint`, send tools `destructiveHint` and `openWorldHint`.
+
+
+## Voice notes (prototype)
+
+`askmywa voice-setup` downloads speech models once (102 MB for French, Arabic and
+English; `--languages` picks others among 75). From then on, each new voice note is
+turned into text on this computer as it arrives, and `list_messages` finds it by its
+words, marked `transcribed`. View-once voice notes are only read on request. Without
+`voice-setup`, nothing changes. `askmywa transcribe FILE.ogg` tries a file.
+
+The recogniser is [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) by
+Telegram (Apache-2.0), compiled to WebAssembly (`scripts/build-tinyasr.sh`) and run
+inside the askmywa process: it can reach neither the disk nor the network.
+
+Known limits: one language is chosen per voice note, from its first 30 seconds of
+speech, and what is said in another one is **missing from the text**; spoken dialects
+were not measured; it needs a 64-bit computer.
 
 ## Troubleshooting
 

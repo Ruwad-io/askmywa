@@ -56,6 +56,10 @@ Usage:
       Link WhatsApp to the running service with a phone-pairing code (no QR code needed).
   askmywa status [--data-dir DIR]
       Show the daemon's connection state and database counts.
+  askmywa voice-setup [--languages fr,ar,en] [--data-dir DIR]
+      Download the speech models once (about 30 MB per language), so that voice notes are turned into text on this computer.
+  askmywa transcribe [--data-dir DIR] FILE.ogg...
+      Print what is said in voice note files, to try the models.
   askmywa version
 
 Environment: ASKMYWA_DATA_DIR, ASKMYWA_SEND_ROOT (WHATSAPP_MCP_* is still read).
@@ -82,6 +86,10 @@ func main() {
 		err = runLink(os.Args[2:])
 	case "status":
 		err = runStatus(os.Args[2:])
+	case "voice-setup":
+		err = runVoiceSetup(os.Args[2:])
+	case "transcribe":
+		err = runTranscribe(os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Println("askmywa", version)
 	case "help", "--help", "-h":

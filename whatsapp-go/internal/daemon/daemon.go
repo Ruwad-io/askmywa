@@ -71,6 +71,10 @@ type Daemon struct {
 	qrPairActive bool
 	pair         pairState
 	hook         *webhook.Notifier
+
+	voice      voiceEngine
+	voiceMu    sync.Mutex // one voice note at a time
+	voiceQueue chan ipc.DownloadParams
 }
 
 // Prepare opens the stores, copies the legacy session if needed, syncs the
@@ -168,6 +172,7 @@ func Run(ctx context.Context, opts Options) error {
 	defer d.Close()
 	p := opts.Paths
 
+	d.startVoice(ctx)
 	d.startEvents(ctx)
 	errCh := make(chan error, 2)
 	go func() { errCh <- ipc.Serve(ctx, p.Socket, d, d.log) }()

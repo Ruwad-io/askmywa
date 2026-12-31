@@ -269,6 +269,7 @@ type the code in WhatsApp.
 | `get_chat`, `get_direct_chat_by_contact`, `get_contact_chats` | One chat, the direct chat with someone, every chat they appear in |
 | `get_last_interaction`, `get_message_context` | Latest exchange with someone, messages around a given one |
 | `download_media` | Save an image, video, audio, document or sticker and return its path |
+| `transcribe_voice_note` | Read a voice note: the speech is turned into text on your computer (after `askmywa voice-setup`) |
 | `send_message`, `send_file`, `send_audio_message` | Preview by default, send with `confirm=true` |
 
 Contacts can be given as a phone number, a JID or a name.

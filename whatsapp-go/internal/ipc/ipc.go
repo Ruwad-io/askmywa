@@ -28,6 +28,7 @@ const (
 	MethodSendFile      = "send_file"
 	MethodSendAudio     = "send_audio"
 	MethodDownloadMedia = "download_media"
+	MethodTranscribe    = "transcribe"
 	MethodPair          = "pair_phone"
 	MethodLogout        = "logout"
 )
@@ -85,6 +86,12 @@ type DownloadResult struct {
 	Size      int64  `json:"size"`
 	// Cached is true when the file was already on disk.
 	Cached bool `json:"cached"`
+}
+
+// TranscribeResult is the text of a voice note.
+type TranscribeResult struct {
+	// Text is empty when nobody speaks in the voice note.
+	Text string `json:"text"`
 }
 
 // StatusResult describes the daemon.
@@ -256,6 +263,7 @@ type Sender interface {
 	SendFile(ctx context.Context, p SendFileParams) (SendResult, error)
 	SendAudio(ctx context.Context, p SendAudioParams) (SendResult, error)
 	DownloadMedia(ctx context.Context, p DownloadParams) (DownloadResult, error)
+	Transcribe(ctx context.Context, p DownloadParams) (TranscribeResult, error)
 	Status(ctx context.Context) (StatusResult, error)
 	Pair(ctx context.Context, p PairParams) (PairResult, error)
 	Logout(ctx context.Context) (LogoutResult, error)
@@ -295,6 +303,12 @@ func (c *Client) SendAudio(ctx context.Context, p SendAudioParams) (SendResult, 
 func (c *Client) DownloadMedia(ctx context.Context, p DownloadParams) (DownloadResult, error) {
 	var r DownloadResult
 	return r, c.Call(ctx, MethodDownloadMedia, p, &r)
+}
+
+// Transcribe implements Sender.
+func (c *Client) Transcribe(ctx context.Context, p DownloadParams) (TranscribeResult, error) {
+	var r TranscribeResult
+	return r, c.Call(ctx, MethodTranscribe, p, &r)
 }
 
 // Status implements Sender.

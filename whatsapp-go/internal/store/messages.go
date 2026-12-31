@@ -25,6 +25,7 @@ type Message struct {
 	IsFromMe    bool      `json:"is_from_me"`
 	MediaType   string    `json:"media_type,omitempty" jsonschema:"image, video, audio, document or sticker when the message carries media; pass id and chat_jid to download_media"`
 	Filename    string    `json:"filename,omitempty" jsonschema:"file name the media is saved under by download_media"`
+	Transcribed bool      `json:"transcribed,omitempty" jsonschema:"true when content is the automatic transcript of a voice note: it can contain mistakes, above all in names and numbers, and lacks passages spoken in a second language"`
 }
 
 // Hit is a message returned by ListMessages, with its neighbours when the
@@ -125,6 +126,27 @@ func (s *Store) RefreshSenderName(ctx context.Context, phone, lid, name string) 
 	return nil
 }
 
+// VoiceText returns the stored transcript of a voice note, or "" when it has
+// none. WhatsApp gives audio no caption, so the content of an audio message
+// is always its transcript; the full-text index covers it like any message.
+func (s *Store) VoiceText(ctx context.Context, id, chatJID string) (string, error) {
+	var text string
+	err := s.db.QueryRowContext(ctx, `SELECT content FROM messages WHERE id = ? AND chat_jid = ? AND media_type = 'audio'`, id, chatJID).Scan(&text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("message %q in chat %q is not a voice note: use the id and chat_jid of a list_messages result whose media_type is audio", id, chatJID)
+	}
+	return text, err
+}
+
+// SetVoiceText stores the transcript of a voice note.
+func (s *Store) SetVoiceText(ctx context.Context, id, chatJID, text string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE messages SET content = ? WHERE id = ? AND chat_jid = ? AND media_type = 'audio'`, text, id, chatJID)
+	if err != nil {
+		return fmt.Errorf("store the transcript of %s: %w", id, err)
+	}
+	return nil
+}
+
 // GetMediaInfo returns the download parameters of a media message.
 func (s *Store) GetMediaInfo(ctx context.Context, id, chatJID string) (MediaInfo, error) {
 	var mi MediaInfo
@@ -187,6 +209,7 @@ func scanMessage(sc scanner) (Message, int64, error) {
 	msg.SenderPhone, msg.SenderLID = phone.String, lid.String
 	msg.IsFromMe = fromMe != 0
 	msg.MediaType, msg.Filename = mediaType.String, filename.String
+	msg.Transcribed = msg.MediaType == "audio" && msg.Content != ""
 	switch {
 	case msg.IsFromMe:
 		msg.SenderName = "Me"

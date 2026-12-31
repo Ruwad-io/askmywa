@@ -8,6 +8,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
+	"askmywa/internal/ipc"
 	"askmywa/internal/store"
 	"askmywa/internal/webhook"
 )
@@ -110,6 +111,11 @@ func (d *Daemon) handleMessage(ctx context.Context, evt *events.Message) {
 			kind = media.MediaType
 		}
 		d.log.Info("message stored", "chat", chatJID, "from_me", info.IsFromMe, "kind", kind)
+		// A view-once voice note is meant to leave no copy: it is only
+		// transcribed if the user asks for it.
+		if msg.GetAudioMessage().GetPTT() && !evt.IsViewOnce {
+			d.queueVoice(ipc.DownloadParams{MessageID: info.ID, ChatJID: chatJID})
+		}
 	}
 }
 

@@ -104,6 +104,10 @@
       "description": "Save a photo, video, voice note or document from a message"
     },
     {
+      "name": "transcribe_voice_note",
+      "description": "Read a voice note: the speech is turned into text on this computer"
+    },
+    {
       "name": "send_message",
       "description": "Send a text message, after showing you a preview"
     },
