@@ -5,10 +5,11 @@
 //	    private key in $UPDATE_SIGNING_KEY. Run by scripts/build-release.sh.
 //	go run ./scripts/release-update keys
 //	    Make the two signing keys, once. See RELEASING.md.
+//	go run ./scripts/release-update spare
+//	    Make a new spare key, after the previous one was put to use.
 package main
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -42,8 +43,10 @@ func main() {
 		err = sign(args[1], args[2])
 	case len(args) == 1 && args[0] == "keys":
 		err = keys()
+	case len(args) == 1 && args[0] == "spare":
+		err = newSpare()
 	default:
-		err = errors.New("usage: release-update sign VERSION DIST | release-update keys")
+		err = errors.New("usage: release-update sign VERSION DIST | release-update keys | release-update spare")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -83,31 +86,23 @@ func sign(version, dist string) error {
 // keys makes the key of the release workflow, stored as a GitHub secret
 // without being shown, and a spare one saved in the home folder.
 func keys() error {
-	home, err := os.UserHomeDir()
+	// Replacing the release key would cut every installed copy off.
+	if update.HasKeys() {
+		return errors.New("the keys were made before: they are in internal/update/manifest.go (see RELEASING.md to replace one)")
+	}
+	spare, spareFile, err := makeSpare()
 	if err != nil {
 		return err
 	}
-	spare := filepath.Join(home, "askmywa-spare-update-key.txt")
-	if _, err := os.Stat(spare); err == nil {
-		return fmt.Errorf("%s already exists: the keys were made before", spare)
-	}
-	pub1, key1, err := ed25519.GenerateKey(rand.Reader)
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		return err
-	}
-	pub2, key2, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return err
-	}
-	b64 := base64.StdEncoding.EncodeToString
-	if err := os.WriteFile(spare, []byte(b64(key2.Seed())+"\n"), 0o600); err != nil {
 		return err
 	}
 	cmd := exec.Command("gh", "secret", "set", secret, "--repo", repo)
-	cmd.Stdin = bytes.NewReader([]byte(b64(key1.Seed())))
+	cmd.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString(key.Seed()))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
-		_ = os.Remove(spare)
+		_ = os.Remove(spareFile)
 		return fmt.Errorf("gh secret set: %w (is gh installed and logged in?)", err)
 	}
 	fmt.Printf(`
@@ -117,6 +112,40 @@ move it to a password manager, then delete the file.
 
 Public keys, to put in internal/update/manifest.go:
 %s,%s
-`, secret, spare, b64(pub1), b64(pub2))
+`, secret, spareFile, base64.StdEncoding.EncodeToString(pub), spare)
 	return nil
+}
+
+// newSpare makes a spare key only, once the previous one is in use.
+func newSpare() error {
+	spare, file, err := makeSpare()
+	if err != nil {
+		return err
+	}
+	fmt.Printf(`The spare key is in %s:
+move it to a password manager, then delete the file.
+
+Its public key, to put in internal/update/manifest.go:
+%s
+`, file, spare)
+	return nil
+}
+
+// makeSpare saves a new key in the home folder and returns its public key.
+func makeSpare() (public, file string, err error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", "", err
+	}
+	file = filepath.Join(home, "askmywa-spare-update-key.txt")
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", err
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", "", err
+	}
+	_, err = f.WriteString(base64.StdEncoding.EncodeToString(key.Seed()) + "\n")
+	return base64.StdEncoding.EncodeToString(pub), file, errors.Join(err, f.Close())
 }

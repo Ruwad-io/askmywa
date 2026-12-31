@@ -41,7 +41,7 @@ go run ./scripts/release-update keys
 
 It stores the release key in the repository secret `UPDATE_SIGNING_KEY` without showing it, saves a spare key in your home folder, and prints both public keys, which go in `publicKeys` in `internal/update/manifest.go`. Move the spare to a password manager and delete the file.
 
-The public keys are part of every installed program, so neither key can be made again: without them, installed copies can never be updated automatically. If the release key is lost or leaked, put the spare in `UPDATE_SIGNING_KEY`, make a new spare, and publish a release that trusts only the new pair.
+The public keys are part of every installed program, so neither key can be made again: without them, installed copies can never be updated automatically. If the release key is lost or leaked, put the spare in the secret `UPDATE_SIGNING_KEY`, make a new spare with `go run ./scripts/release-update spare`, and publish a release whose `publicKeys` holds those two only.
 
 ## One-time setup
 
