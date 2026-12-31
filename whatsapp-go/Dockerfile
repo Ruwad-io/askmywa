@@ -11,7 +11,7 @@ COPY . .
 ARG VERSION=server
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/askmywa .
 
-FROM alpine:3.22
+FROM alpine:3.25
 RUN apk add --no-cache su-exec && adduser -D -u 10001 askmywa && mkdir -p /data && chown askmywa /data
 COPY --from=build /out/askmywa /usr/local/bin/askmywa
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
